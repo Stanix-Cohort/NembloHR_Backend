@@ -6,6 +6,7 @@ import {
   getLeaveTypeById,
   updateLeaveType,
   updateLeaveTypeStatus,
+  listLeaveRequests,
 } from "./leave.service.js";
 
 import {
@@ -14,6 +15,7 @@ import {
   leaveTypeIdSchema,
   listLeaveTypesSchema,
   updateLeaveTypeStatusSchema,
+  listLeaveRequestsSchema,
 } from "./leave.validation.js";
 
 /**
@@ -236,6 +238,41 @@ export async function updateLeaveTypeStatusController(
 
     return sendResponse(res, 500, false, null, {
       message: "Unable to update leave type status.",
+    });
+  }
+}
+
+
+/**
+ * Lists leave requests for Admin review.
+ *
+ * Supports employee search, status filtering, leave type,
+ * leave-period date range and pagination.
+ *
+ * GET /leave/requests
+ */
+export async function listLeaveRequestsController(
+  req: Request,
+  res: Response,
+) {
+  const validation = listLeaveRequestsSchema.safeParse(req.query);
+
+  if (!validation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave request filters.",
+      details: validation.error.issues,
+    });
+  }
+
+  try {
+    const result = await listLeaveRequests(validation.data);
+
+    return sendResponse(res, 200, true, result);
+  } catch (error) {
+    console.error("List leave requests error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to retrieve leave requests.",
     });
   }
 }

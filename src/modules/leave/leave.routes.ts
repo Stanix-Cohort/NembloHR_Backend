@@ -6,6 +6,7 @@ import {
   getLeaveTypeController,
   updateLeaveTypeController,
   updateLeaveTypeStatusController,
+  listLeaveRequestsController,
 } from "./leave.controller.js";
 
 import {
@@ -19,6 +20,9 @@ const router = Router();
 
 // All leave management routes require an authenticated Admin.
 router.use(authenticate, authorize("ADMIN"), requirePasswordChangeComplete);
+
+// Admin leave request review.
+router.get("/requests", listLeaveRequestsController);
 
 // Leave type configuration.
 router.post("/types", createLeaveTypeController);

@@ -86,3 +86,108 @@ export const updateLeaveTypeStatusSchema = z.object({
 export type UpdateLeaveTypeStatusInput = z.infer<
   typeof updateLeaveTypeStatusSchema
 >;
+
+/**
+ * Validates YYYY-MM-DD calendar dates.
+ *
+ * Regex alone is insufficient because it would accept
+ * impossible dates such as 2026-02-31.
+ */
+function isValidCalendarDate(value: string): boolean {
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+/**
+ * Validates Admin Leave Request listing filters.
+ *
+ * Supports employee search, status, leave type,
+ * leave-period date range and pagination.
+ */
+export const listLeaveRequestsSchema = z
+  .object({
+    search: z
+      .string()
+      .trim()
+      .max(100, "Search must not exceed 100 characters.")
+      .optional(),
+
+    status: z
+      .enum(["all", "pending", "approved", "declined"])
+      .default("all"),
+
+    leaveTypeId: z
+      .string()
+      .trim()
+      .min(1, "Leave type ID cannot be empty.")
+      .optional(),
+
+    startDate: z
+      .string()
+      .regex(
+        /^\d{4}-\d{2}-\d{2}$/,
+        "Start date must use YYYY-MM-DD format.",
+      )
+      .refine(isValidCalendarDate, "Please provide a valid start date.")
+      .optional(),
+
+    endDate: z
+      .string()
+      .regex(
+        /^\d{4}-\d{2}-\d{2}$/,
+        "End date must use YYYY-MM-DD format.",
+      )
+      .refine(isValidCalendarDate, "Please provide a valid end date.")
+      .optional(),
+
+    page: z.coerce
+      .number()
+      .int("Page must be a whole number.")
+      .min(1, "Page must be at least 1.")
+      .default(1),
+
+    limit: z.coerce
+      .number()
+      .int("Limit must be a whole number.")
+      .min(1, "Limit must be at least 1.")
+      .max(100, "Limit cannot exceed 100.")
+      .default(10),
+  })
+  .superRefine((data, ctx) => {
+    // Date filters must be supplied as a complete range.
+    if (
+      (data.startDate && !data.endDate) ||
+      (!data.startDate && data.endDate)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Both startDate and endDate must be provided together.",
+        path: [data.startDate ? "endDate" : "startDate"],
+      });
+    }
+
+    if (
+      data.startDate &&
+      data.endDate &&
+      data.endDate < data.startDate
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "End date cannot be before start date.",
+        path: ["endDate"],
+      });
+    }
+  });
+
+export type ListLeaveRequestsInput = z.infer<
+  typeof listLeaveRequestsSchema
+>;

@@ -5,6 +5,7 @@ import type {
   UpdateLeaveTypeInput,
   UpdateLeaveTypeStatusInput,
   ListLeaveTypesInput,
+  ListLeaveRequestsInput,
 } from "./leave.validation.js";
 
 /**
@@ -162,5 +163,196 @@ export async function updateLeaveTypeStatus(
     },
 
     select: leaveTypeSelect,
+  });
+}
+
+
+/**
+ * Lists leave requests for Admin review.
+ *
+ * Supports:
+ * - Employee name and work email search.
+ * - Status filtering.
+ * - Leave type filtering.
+ * - Leave-period date-range filtering.
+ * - Pending-first sorting.
+ * - Pagination.
+ *
+ * Pending requests are prioritised globally, not just
+ * within the records returned by an individual page.
+ */
+export async function listLeaveRequests(
+  filters: ListLeaveRequestsInput,
+) {
+  const {
+    search,
+    status = "all",
+    leaveTypeId,
+    startDate,
+    endDate,
+    page,
+    limit,
+  } = filters;
+
+  // Build the shared filters.
+  const where = {
+    ...(leaveTypeId && {
+      leaveTypeId,
+    }),
+
+    ...(startDate &&
+      endDate && {
+        // Include requests that overlap the selected leave period.
+        startDate: {
+          lte: new Date(`${endDate}T00:00:00.000Z`),
+        },
+        endDate: {
+          gte: new Date(`${startDate}T00:00:00.000Z`),
+        },
+      }),
+
+    ...(search && {
+      employee: {
+        OR: [
+          {
+            fullName: {
+              contains: search,
+              mode: "insensitive" as const,
+            },
+          },
+          {
+            workEmail: {
+              contains: search,
+              mode: "insensitive" as const,
+            },
+          },
+        ],
+      },
+    }),
+  };
+
+  // Separate pending requests from decided requests so
+  // pending requests always appear first across all pages.
+  const pendingWhere =
+    status === "all" || status === "pending"
+      ? {
+          ...where,
+          status: "PENDING" as const,
+        }
+      : null;
+
+  const decidedWhere =
+    status === "all"
+      ? {
+          ...where,
+          status: {
+            in: ["APPROVED", "DECLINED"] as ("APPROVED" | "DECLINED")[],
+          },
+        }
+      : status === "pending"
+        ? null
+        : {
+            ...where,
+            status: status.toUpperCase() as "APPROVED" | "DECLINED",
+          };
+
+  return prisma.$transaction(async (tx) => {
+    const pendingCount = pendingWhere
+      ? await tx.leaveRequest.count({
+          where: pendingWhere,
+        })
+      : 0;
+
+    const decidedCount = decidedWhere
+      ? await tx.leaveRequest.count({
+          where: decidedWhere,
+        })
+      : 0;
+
+    const total = pendingCount + decidedCount;
+    const skip = (page - 1) * limit;
+
+    const select = {
+      id: true,
+      startDate: true,
+      endDate: true,
+      reason: true,
+      status: true,
+      adminComment: true,
+      decidedAt: true,
+      createdAt: true,
+      updatedAt: true,
+
+      employee: {
+        select: {
+          id: true,
+          fullName: true,
+          workEmail: true,
+          jobTitle: true,
+
+          department: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      },
+
+      leaveType: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+    } as const;
+
+    const orderBy = [{ createdAt: "desc" as const }, { id: "asc" as const }];
+
+    const requests = [];
+
+    let remaining = limit;
+
+    // Fetch pending requests first.
+    if (pendingWhere && skip < pendingCount && remaining > 0) {
+      const pendingRequests = await tx.leaveRequest.findMany({
+        where: pendingWhere,
+        orderBy,
+        skip,
+        take: Math.min(remaining, pendingCount - skip),
+        select,
+      });
+
+      requests.push(...pendingRequests);
+      remaining -= pendingRequests.length;
+    }
+
+    // Fill the remaining page with decided requests.
+    if (decidedWhere && remaining > 0) {
+      const decidedSkip = Math.max(0, skip - pendingCount);
+
+      const decidedRequests = await tx.leaveRequest.findMany({
+        where: decidedWhere,
+        orderBy,
+        skip: decidedSkip,
+        take: remaining,
+        select,
+      });
+
+      requests.push(...decidedRequests);
+    }
+
+    return {
+      items: requests,
+
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        hasNextPage: page * limit < total,
+        hasPreviousPage: page > 1,
+      },
+    };
   });
 }
