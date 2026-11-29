@@ -47,6 +47,12 @@ enum AssetCondition {
   DAMAGED
 }
 
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+}
+
 // AUTHENTICATION
 
 model User {
@@ -68,6 +74,7 @@ model User {
 
   assetAssignmentsCreated  AssetAssignment[] @relation("AssetAssignedBy")
   assetAssignmentsReturned AssetAssignment[] @relation("AssetReturnedBy")
+  leaveDecisions           LeaveRequest[]    @relation("LeaveRequestDecidedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -90,6 +97,7 @@ model Employee {
   attendanceRecords Attendance[]
   assetAssignments  AssetAssignment[]
   assetFeedback     AssetFeedback[]
+  leaveRequests     LeaveRequest[]
 
   // Authentication relationship
   userId String @unique
@@ -204,6 +212,60 @@ model AttendanceSettings {
   updatedAt          DateTime @updatedAt
 
   @@map("attendance_settings")
+}
+
+// LEAVE MANAGEMENT
+
+model LeaveType {
+  id              String  @id @default(cuid())
+  name            String
+  normalizedName  String  @unique
+  description     String?
+  entitlementDays Int
+  isActive        Boolean @default(true)
+
+  leaveRequests LeaveRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@map("leave_types")
+}
+
+model LeaveRequest {
+  id String @id @default(cuid())
+
+  // Employee relationship
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  // Leave type relationship
+  leaveTypeId String
+  leaveType   LeaveType @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+
+  // Request information
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  reason    String
+
+  status LeaveRequestStatus @default(PENDING)
+
+  // Admin decision information
+  adminComment String?
+  decidedAt    DateTime?
+  decidedById  String?
+
+  decidedBy User? @relation("LeaveRequestDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([employeeId, startDate, endDate])
+  @@index([leaveTypeId])
+  @@index([status, createdAt])
+  @@index([decidedById])
+  @@map("leave_requests")
 }
 
 // ASSET MANAGEMENT

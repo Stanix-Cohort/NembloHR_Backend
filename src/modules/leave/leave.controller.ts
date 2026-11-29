@@ -1,0 +1,241 @@
+import type { Request, Response } from "express";
+
+import {
+  createLeaveType,
+  listLeaveTypes,
+  getLeaveTypeById,
+  updateLeaveType,
+  updateLeaveTypeStatus,
+} from "./leave.service.js";
+
+import {
+  createLeaveTypeSchema,
+  updateLeaveTypeSchema,
+  leaveTypeIdSchema,
+  listLeaveTypesSchema,
+  updateLeaveTypeStatusSchema,
+} from "./leave.validation.js";
+
+/**
+ * Sends a consistent API response.
+ */
+function sendResponse(
+  res: Response,
+  statusCode: number,
+  success: boolean,
+  data: unknown = null,
+  error: { message: string; details?: unknown } | null = null,
+) {
+  return res.status(statusCode).json({
+    success,
+    data,
+    error,
+    meta: {
+      timestamp: new Date().toISOString(),
+    },
+  });
+}
+
+/**
+ * Checks for Prisma unique constraint violations.
+ */
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2002"
+  );
+}
+
+/**
+ * Creates a leave type.
+ * POST /leave/types
+ */
+export async function createLeaveTypeController(req: Request, res: Response) {
+  const validation = createLeaveTypeSchema.safeParse(req.body);
+
+  if (!validation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave type information.",
+      details: validation.error.issues,
+    });
+  }
+
+  try {
+    const leaveType = await createLeaveType(validation.data);
+
+    return sendResponse(res, 201, true, leaveType);
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return sendResponse(res, 409, false, null, {
+        message: "A leave type with this name already exists.",
+      });
+    }
+
+    console.error("Create leave type error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to create leave type.",
+    });
+  }
+}
+
+/**
+ * Lists leave types.
+ * GET /leave/types
+ */
+export async function listLeaveTypesController(req: Request, res: Response) {
+  const validation = listLeaveTypesSchema.safeParse(req.query);
+
+  if (!validation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave type filters.",
+      details: validation.error.issues,
+    });
+  }
+
+  try {
+    const leaveTypes = await listLeaveTypes(validation.data);
+
+    return sendResponse(res, 200, true, leaveTypes);
+  } catch (error) {
+    console.error("List leave types error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to retrieve leave types.",
+    });
+  }
+}
+
+/**
+ * Retrieves one leave type.
+ * GET /leave/types/:id
+ */
+export async function getLeaveTypeController(req: Request, res: Response) {
+  const validation = leaveTypeIdSchema.safeParse(req.params);
+
+  if (!validation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave type ID.",
+      details: validation.error.issues,
+    });
+  }
+
+  try {
+    const leaveType = await getLeaveTypeById(validation.data.id);
+
+    if (!leaveType) {
+      return sendResponse(res, 404, false, null, {
+        message: "Leave type not found.",
+      });
+    }
+
+    return sendResponse(res, 200, true, leaveType);
+  } catch (error) {
+    console.error("Get leave type error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to retrieve leave type.",
+    });
+  }
+}
+
+/**
+ * Updates leave type information.
+ * PATCH /leave/types/:id
+ */
+export async function updateLeaveTypeController(req: Request, res: Response) {
+  const idValidation = leaveTypeIdSchema.safeParse(req.params);
+
+  if (!idValidation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave type ID.",
+      details: idValidation.error.issues,
+    });
+  }
+
+  const bodyValidation = updateLeaveTypeSchema.safeParse(req.body);
+
+  if (!bodyValidation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave type information.",
+      details: bodyValidation.error.issues,
+    });
+  }
+
+  try {
+    const leaveType = await updateLeaveType(
+      idValidation.data.id,
+      bodyValidation.data,
+    );
+
+    if (!leaveType) {
+      return sendResponse(res, 404, false, null, {
+        message: "Leave type not found.",
+      });
+    }
+
+    return sendResponse(res, 200, true, leaveType);
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return sendResponse(res, 409, false, null, {
+        message: "A leave type with this name already exists.",
+      });
+    }
+
+    console.error("Update leave type error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to update leave type.",
+    });
+  }
+}
+
+/**
+ * Activates or deactivates a leave type.
+ * PATCH /leave/types/:id/status
+ */
+export async function updateLeaveTypeStatusController(
+  req: Request,
+  res: Response,
+) {
+  const idValidation = leaveTypeIdSchema.safeParse(req.params);
+
+  if (!idValidation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave type ID.",
+      details: idValidation.error.issues,
+    });
+  }
+
+  const bodyValidation = updateLeaveTypeStatusSchema.safeParse(req.body);
+
+  if (!bodyValidation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave type status.",
+      details: bodyValidation.error.issues,
+    });
+  }
+
+  try {
+    const leaveType = await updateLeaveTypeStatus(
+      idValidation.data.id,
+      bodyValidation.data,
+    );
+
+    if (!leaveType) {
+      return sendResponse(res, 404, false, null, {
+        message: "Leave type not found.",
+      });
+    }
+
+    return sendResponse(res, 200, true, leaveType);
+  } catch (error) {
+    console.error("Update leave type status error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to update leave type status.",
+    });
+  }
+}
