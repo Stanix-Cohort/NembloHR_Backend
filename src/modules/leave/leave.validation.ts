@@ -191,3 +191,52 @@ export const listLeaveRequestsSchema = z
 export type ListLeaveRequestsInput = z.infer<
   typeof listLeaveRequestsSchema
 >;
+
+/**
+ * Validates employee leave request submissions.
+ *
+ * Employee identity is deliberately excluded.
+ * The backend derives it from the authenticated user.
+ */
+export const createLeaveRequestSchema = z
+  .object({
+    leaveTypeId: z
+      .string()
+      .trim()
+      .min(1, "Leave type is required."),
+
+    startDate: z
+      .string()
+      .regex(
+        /^\d{4}-\d{2}-\d{2}$/,
+        "Start date must use YYYY-MM-DD format.",
+      )
+      .refine(isValidCalendarDate, "Please provide a valid start date."),
+
+    endDate: z
+      .string()
+      .regex(
+        /^\d{4}-\d{2}-\d{2}$/,
+        "End date must use YYYY-MM-DD format.",
+      )
+      .refine(isValidCalendarDate, "Please provide a valid end date."),
+
+    reason: z
+      .string()
+      .trim()
+      .min(1, "Please provide a reason for your leave.")
+      .max(1000, "Leave reason must not exceed 1000 characters."),
+  })
+  .superRefine((data, ctx) => {
+    if (data.endDate < data.startDate) {
+      ctx.addIssue({
+        code: "custom",
+        message: "End date cannot be before start date.",
+        path: ["endDate"],
+      });
+    }
+  });
+
+export type CreateLeaveRequestInput = z.infer<
+  typeof createLeaveRequestSchema
+>;

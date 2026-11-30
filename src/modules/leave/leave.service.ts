@@ -6,6 +6,7 @@ import type {
   UpdateLeaveTypeStatusInput,
   ListLeaveTypesInput,
   ListLeaveRequestsInput,
+  CreateLeaveRequestInput,
 } from "./leave.validation.js";
 
 /**
@@ -35,6 +36,47 @@ const leaveTypeSelect = {
     },
   },
 } as const;
+
+/**
+ * Calculates chargeable leave days between two dates.
+ *
+ * Counts Monday to Friday inclusively.
+ * Saturdays and Sundays are excluded.
+ *
+ * Dates are parsed using UTC to avoid timezone-related
+ * inconsistencies.
+ */
+function calculateLeaveDays(startDate: string, endDate: string): number {
+  const start = new Date(`${startDate}T00:00:00.000Z`);
+  const end = new Date(`${endDate}T00:00:00.000Z`);
+
+  let totalDays = 0;
+
+  const current = new Date(start);
+
+  while (current <= end) {
+    const dayOfWeek = current.getUTCDay();
+
+    // Sunday = 0, Saturday = 6.
+    if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+      totalDays++;
+    }
+
+    current.setUTCDate(current.getUTCDate() + 1);
+  }
+
+  return totalDays;
+}
+
+export class LeaveRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number,
+  ) {
+    super(message);
+    this.name = "LeaveRequestError";
+  }
+}
 
 /**
  * Creates a leave type.
@@ -353,6 +395,168 @@ export async function listLeaveRequests(
         hasNextPage: page * limit < total,
         hasPreviousPage: page > 1,
       },
+    };
+  });
+}
+
+/**
+ * Creates a leave request for the authenticated employee.
+ *
+ * Employee identity is resolved from the authenticated user's ID.
+ * Only active employees with active user accounts can submit requests.
+ *
+ * Overlapping PENDING and APPROVED requests are rejected.
+ * Weekends are excluded from the leave duration.
+ */
+export async function createEmployeeLeaveRequest(
+  userId: string,
+  input: CreateLeaveRequestInput,
+) {
+  // Resolve the employee through the authenticated user.
+  const employee = await prisma.employee.findUnique({
+    where: {
+      userId,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!employee) {
+    throw new LeaveRequestError(
+      "Employee profile not found.",
+      404,
+    );
+  }
+
+  const leaveDays = calculateLeaveDays(
+    input.startDate,
+    input.endDate,
+  );
+
+  if (leaveDays === 0) {
+    throw new LeaveRequestError(
+      "The selected dates contain no chargeable working days.",
+      400,
+    );
+  }
+
+  return prisma.$transaction(async (tx) => {
+    // Lock this employee's row to serialise simultaneous submissions.
+    // This prevents concurrent requests from both passing the overlap check.
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "employees"
+      WHERE "id" = ${employee.id}
+      FOR UPDATE
+    `;
+
+    // Recheck account and employment status inside the transaction.
+    const currentEmployee = await tx.employee.findUnique({
+      where: {
+        id: employee.id,
+      },
+      select: {
+        employmentStatus: true,
+        user: {
+          select: {
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    if (
+      !currentEmployee ||
+      currentEmployee.employmentStatus !== "ACTIVE" ||
+      !currentEmployee.user.isActive
+    ) {
+      throw new LeaveRequestError(
+        "Your employee account is not active and cannot submit leave requests.",
+        403,
+      );
+    }
+
+    // Confirm that the requested leave type exists and is active.
+    const leaveType = await tx.leaveType.findFirst({
+      where: {
+        id: input.leaveTypeId,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        name: true,
+      },
+    });
+
+    if (!leaveType) {
+      throw new LeaveRequestError(
+        "The selected leave type does not exist or is inactive.",
+        400,
+      );
+    }
+
+    const startDate = new Date(
+      `${input.startDate}T00:00:00.000Z`,
+    );
+
+    const endDate = new Date(
+      `${input.endDate}T00:00:00.000Z`,
+    );
+
+    // Reject overlapping pending or approved requests.
+    const overlappingRequest = await tx.leaveRequest.findFirst({
+      where: {
+        employeeId: employee.id,
+        status: {
+          in: ["PENDING", "APPROVED"],
+        },
+        startDate: {
+          lte: endDate,
+        },
+        endDate: {
+          gte: startDate,
+        },
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (overlappingRequest) {
+      throw new LeaveRequestError(
+        "You already have a pending or approved leave request covering some or all of these dates.",
+        409,
+      );
+    }
+
+    const leaveRequest = await tx.leaveRequest.create({
+      data: {
+        employeeId: employee.id,
+        leaveTypeId: leaveType.id,
+        startDate,
+        endDate,
+        reason: input.reason,
+      },
+      select: {
+        id: true,
+        startDate: true,
+        endDate: true,
+        reason: true,
+        status: true,
+        createdAt: true,
+        leaveType: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+
+    return {
+      ...leaveRequest,
+      leaveDays,
     };
   });
 }

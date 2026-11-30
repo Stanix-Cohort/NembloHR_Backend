@@ -7,6 +7,8 @@ import {
   updateLeaveType,
   updateLeaveTypeStatus,
   listLeaveRequests,
+  createEmployeeLeaveRequest,
+  LeaveRequestError,
 } from "./leave.service.js";
 
 import {
@@ -16,6 +18,7 @@ import {
   listLeaveTypesSchema,
   updateLeaveTypeStatusSchema,
   listLeaveRequestsSchema,
+  createLeaveRequestSchema,
 } from "./leave.validation.js";
 
 /**
@@ -242,7 +245,6 @@ export async function updateLeaveTypeStatusController(
   }
 }
 
-
 /**
  * Lists leave requests for Admin review.
  *
@@ -251,10 +253,7 @@ export async function updateLeaveTypeStatusController(
  *
  * GET /leave/requests
  */
-export async function listLeaveRequestsController(
-  req: Request,
-  res: Response,
-) {
+export async function listLeaveRequestsController(req: Request, res: Response) {
   const validation = listLeaveRequestsSchema.safeParse(req.query);
 
   if (!validation.success) {
@@ -273,6 +272,57 @@ export async function listLeaveRequestsController(
 
     return sendResponse(res, 500, false, null, {
       message: "Unable to retrieve leave requests.",
+    });
+  }
+}
+
+/**
+ * Creates a leave request for the authenticated employee.
+ *
+ * Employee identity is obtained from req.user.
+ * The client cannot specify another employee's ID.
+ *
+ * POST /leave/my
+ */
+export async function createEmployeeLeaveRequestController(
+  req: Request,
+  res: Response,
+) {
+  // Ensure the request is authenticated.
+  if (!req.user) {
+    return sendResponse(res, 401, false, null, {
+      message: "Authentication is required to submit a leave request.",
+    });
+  }
+
+  // Validate the submitted leave information.
+  const validation = createLeaveRequestSchema.safeParse(req.body);
+
+  if (!validation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave request information.",
+      details: validation.error.issues,
+    });
+  }
+
+  try {
+    const leaveRequest = await createEmployeeLeaveRequest(
+      req.user.id,
+      validation.data,
+    );
+
+    return sendResponse(res, 201, true, leaveRequest);
+  } catch (error) {
+    if (error instanceof LeaveRequestError) {
+      return sendResponse(res, error.statusCode, false, null, {
+        message: error.message,
+      });
+    }
+
+    console.error("Create employee leave request error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to submit leave request.",
     });
   }
 }

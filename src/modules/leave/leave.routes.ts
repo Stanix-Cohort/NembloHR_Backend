@@ -7,6 +7,7 @@ import {
   updateLeaveTypeController,
   updateLeaveTypeStatusController,
   listLeaveRequestsController,
+  createEmployeeLeaveRequestController,
 } from "./leave.controller.js";
 
 import {
@@ -18,21 +19,29 @@ import { authorize } from "../../middleware/authorize.middleware.js";
 
 const router = Router();
 
-// All leave management routes require an authenticated Admin.
-router.use(authenticate, authorize("ADMIN"), requirePasswordChangeComplete);
+// All leave management routes require authentication
+// and completion of the mandatory password change.
+router.use(authenticate, requirePasswordChangeComplete);
+
+// Employee leave request submission.
+router.post("/my", authorize("EMPLOYEE"), createEmployeeLeaveRequestController);
 
 // Admin leave request review.
-router.get("/requests", listLeaveRequestsController);
+router.get("/requests", authorize("ADMIN"), listLeaveRequestsController);
 
-// Leave type configuration.
-router.post("/types", createLeaveTypeController);
+// Admin leave type configuration.
+router.post("/types", authorize("ADMIN"), createLeaveTypeController);
 
-router.get("/types", listLeaveTypesController);
+router.get("/types", authorize("ADMIN"), listLeaveTypesController);
 
-router.get("/types/:id", getLeaveTypeController);
+router.get("/types/:id", authorize("ADMIN"), getLeaveTypeController);
 
-router.patch("/types/:id", updateLeaveTypeController);
+router.patch("/types/:id", authorize("ADMIN"), updateLeaveTypeController);
 
-router.patch("/types/:id/status", updateLeaveTypeStatusController);
+router.patch(
+  "/types/:id/status",
+  authorize("ADMIN"),
+  updateLeaveTypeStatusController,
+);
 
 export default router;
