@@ -651,3 +651,56 @@ export async function listAvailableLeaveTypes() {
     },
   });
 }
+
+/**
+ * Lists leave requests belonging to the authenticated employee.
+ *
+ * Employee identity is resolved through the authenticated user's ID.
+ * Requests are returned newest first.
+ *
+ * GET /leave/my
+ */
+export async function listEmployeeLeaveRequests(userId: string) {
+  const employee = await prisma.employee.findUnique({
+    where: {
+      userId,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!employee) {
+    throw new LeaveRequestError("Employee profile not found.", 404);
+  }
+
+  return prisma.leaveRequest.findMany({
+    where: {
+      employeeId: employee.id,
+    },
+    orderBy: [
+      {
+        createdAt: "desc",
+      },
+      {
+        id: "asc",
+      },
+    ],
+    select: {
+      id: true,
+      startDate: true,
+      endDate: true,
+      reason: true,
+      status: true,
+      adminComment: true,
+      decidedAt: true,
+      createdAt: true,
+      leaveType: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+    },
+  });
+}

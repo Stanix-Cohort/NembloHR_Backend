@@ -10,6 +10,7 @@ import {
   createEmployeeLeaveRequestController,
   decideLeaveRequestController,
   listAvailableLeaveTypesController,
+  listEmployeeLeaveRequestsController,
 } from "./leave.controller.js";
 
 import {
@@ -31,6 +32,9 @@ router.get(
   authorize("EMPLOYEE"),
   listAvailableLeaveTypesController,
 );
+
+// Employee leave request history.
+router.get("/my", authorize("EMPLOYEE"), listEmployeeLeaveRequestsController);
 
 // Employee leave request submission.
 router.post("/my", authorize("EMPLOYEE"), createEmployeeLeaveRequestController);

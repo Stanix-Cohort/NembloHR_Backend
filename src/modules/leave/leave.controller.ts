@@ -11,6 +11,7 @@ import {
   LeaveRequestError,
   decideLeaveRequest,
   listAvailableLeaveTypes,
+  listEmployeeLeaveRequests,
 } from "./leave.service.js";
 
 import {
@@ -331,7 +332,6 @@ export async function createEmployeeLeaveRequestController(
   }
 }
 
-
 /**
  * Approves or declines an employee leave request.
  *
@@ -418,6 +418,42 @@ export async function listAvailableLeaveTypesController(
 
     return sendResponse(res, 500, false, null, {
       message: "Unable to retrieve available leave types.",
+    });
+  }
+}
+
+/**
+ * Lists leave requests belonging to the authenticated employee.
+ *
+ * Employee identity is obtained from req.user.
+ *
+ * GET /leave/my
+ */
+export async function listEmployeeLeaveRequestsController(
+  req: Request,
+  res: Response,
+) {
+  if (!req.user) {
+    return sendResponse(res, 401, false, null, {
+      message: "Authentication is required to view your leave requests.",
+    });
+  }
+
+  try {
+    const leaveRequests = await listEmployeeLeaveRequests(req.user.id);
+
+    return sendResponse(res, 200, true, leaveRequests);
+  } catch (error) {
+    if (error instanceof LeaveRequestError) {
+      return sendResponse(res, error.statusCode, false, null, {
+        message: error.message,
+      });
+    }
+
+    console.error("List employee leave requests error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to retrieve your leave requests.",
     });
   }
 }
