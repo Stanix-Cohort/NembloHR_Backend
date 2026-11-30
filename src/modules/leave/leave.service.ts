@@ -209,7 +209,6 @@ export async function updateLeaveTypeStatus(
   });
 }
 
-
 /**
  * Lists leave requests for Admin review.
  *
@@ -224,9 +223,7 @@ export async function updateLeaveTypeStatus(
  * Pending requests are prioritised globally, not just
  * within the records returned by an individual page.
  */
-export async function listLeaveRequests(
-  filters: ListLeaveRequestsInput,
-) {
+export async function listLeaveRequests(filters: ListLeaveRequestsInput) {
   const {
     search,
     status = "all",
@@ -424,16 +421,10 @@ export async function createEmployeeLeaveRequest(
   });
 
   if (!employee) {
-    throw new LeaveRequestError(
-      "Employee profile not found.",
-      404,
-    );
+    throw new LeaveRequestError("Employee profile not found.", 404);
   }
 
-  const leaveDays = calculateLeaveDays(
-    input.startDate,
-    input.endDate,
-  );
+  const leaveDays = calculateLeaveDays(input.startDate, input.endDate);
 
   if (leaveDays === 0) {
     throw new LeaveRequestError(
@@ -497,13 +488,9 @@ export async function createEmployeeLeaveRequest(
       );
     }
 
-    const startDate = new Date(
-      `${input.startDate}T00:00:00.000Z`,
-    );
+    const startDate = new Date(`${input.startDate}T00:00:00.000Z`);
 
-    const endDate = new Date(
-      `${input.endDate}T00:00:00.000Z`,
-    );
+    const endDate = new Date(`${input.endDate}T00:00:00.000Z`);
 
     // Reject overlapping pending or approved requests.
     const overlappingRequest = await tx.leaveRequest.findFirst({
@@ -562,7 +549,6 @@ export async function createEmployeeLeaveRequest(
   });
 }
 
-
 /**
  * Approves or declines an employee leave request.
  *
@@ -602,10 +588,7 @@ export async function decideLeaveRequest(
       });
 
       if (!existingRequest) {
-        throw new LeaveRequestError(
-          "Leave request not found.",
-          404,
-        );
+        throw new LeaveRequestError("Leave request not found.", 404);
       }
 
       throw new LeaveRequestError(
@@ -643,5 +626,28 @@ export async function decideLeaveRequest(
         },
       },
     });
+  });
+}
+
+/**
+ * Lists active leave types available to employees.
+ *
+ * Inactive leave types are excluded so employees
+ * cannot select them when submitting leave requests.
+ */
+export async function listAvailableLeaveTypes() {
+  return prisma.leaveType.findMany({
+    where: {
+      isActive: true,
+    },
+    orderBy: {
+      name: "asc",
+    },
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      entitlementDays: true,
+    },
   });
 }

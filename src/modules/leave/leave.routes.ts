@@ -9,6 +9,7 @@ import {
   listLeaveRequestsController,
   createEmployeeLeaveRequestController,
   decideLeaveRequestController,
+  listAvailableLeaveTypesController,
 } from "./leave.controller.js";
 
 import {
@@ -23,6 +24,13 @@ const router = Router();
 // All leave management routes require authentication
 // and completion of the mandatory password change.
 router.use(authenticate, requirePasswordChangeComplete);
+
+// Employee available leave types.
+router.get(
+  "/available-types",
+  authorize("EMPLOYEE"),
+  listAvailableLeaveTypesController,
+);
 
 // Employee leave request submission.
 router.post("/my", authorize("EMPLOYEE"), createEmployeeLeaveRequestController);

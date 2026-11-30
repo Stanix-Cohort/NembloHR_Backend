@@ -10,6 +10,7 @@ import {
   createEmployeeLeaveRequest,
   LeaveRequestError,
   decideLeaveRequest,
+  listAvailableLeaveTypes,
 } from "./leave.service.js";
 
 import {
@@ -386,6 +387,37 @@ export async function decideLeaveRequestController(
 
     return sendResponse(res, 500, false, null, {
       message: "Unable to process the leave decision.",
+    });
+  }
+}
+
+/**
+ * Lists active leave types available to employees.
+ *
+ * Only active leave types are returned for the
+ * employee's leave request form.
+ *
+ * GET /leave/available-types
+ */
+export async function listAvailableLeaveTypesController(
+  req: Request,
+  res: Response,
+) {
+  if (!req.user) {
+    return sendResponse(res, 401, false, null, {
+      message: "Authentication is required to view available leave types.",
+    });
+  }
+
+  try {
+    const leaveTypes = await listAvailableLeaveTypes();
+
+    return sendResponse(res, 200, true, leaveTypes);
+  } catch (error) {
+    console.error("List available leave types error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to retrieve available leave types.",
     });
   }
 }
