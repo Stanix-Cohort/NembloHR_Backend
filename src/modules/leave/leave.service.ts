@@ -704,3 +704,174 @@ export async function listEmployeeLeaveRequests(userId: string) {
     },
   });
 }
+
+
+/**
+ * Retrieves an individual leave request belonging to
+ * the authenticated employee.
+ *
+ * The employee ID is resolved from the authenticated user's ID.
+ * Requests belonging to other employees are never exposed.
+ *
+ * GET /leave/my/:id
+ */
+export async function getEmployeeLeaveRequestById(
+  userId: string,
+  requestId: string,
+) {
+  const employee = await prisma.employee.findUnique({
+    where: {
+      userId,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!employee) {
+    throw new LeaveRequestError("Employee profile not found.", 404);
+  }
+
+  const leaveRequest = await prisma.leaveRequest.findFirst({
+    where: {
+      id: requestId,
+      employeeId: employee.id,
+    },
+    select: {
+      id: true,
+      startDate: true,
+      endDate: true,
+      reason: true,
+      status: true,
+      adminComment: true,
+      decidedAt: true,
+      createdAt: true,
+      updatedAt: true,
+      leaveType: {
+        select: {
+          id: true,
+          name: true,
+          entitlementDays: true,
+        },
+      },
+    },
+  });
+
+  if (!leaveRequest) {
+    throw new LeaveRequestError("Leave request not found.", 404);
+  }
+
+  const leaveDays = calculateLeaveDays(
+    leaveRequest.startDate.toISOString().slice(0, 10),
+    leaveRequest.endDate.toISOString().slice(0, 10),
+  );
+
+  return {
+    ...leaveRequest,
+    leaveDays,
+  };
+}
+
+/**
+ * Retrieves the authenticated employee's leave summary.
+ *
+ * Approved leave requests consume entitlement.
+ * Pending and declined requests do not consume entitlement.
+ * Weekends are excluded from leave-day calculations.
+ *
+ * Entitlements are configured by Admin at LeaveType level.
+ *
+ * GET /leave/my/summary
+ */
+export async function getEmployeeLeaveSummary(userId: string) {
+  const employee = await prisma.employee.findUnique({
+    where: {
+      userId,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!employee) {
+    throw new LeaveRequestError("Employee profile not found.", 404);
+  }
+
+  const [leaveTypes, latestRequest] = await Promise.all([
+    prisma.leaveType.findMany({
+      orderBy: {
+        name: "asc",
+      },
+      select: {
+        id: true,
+        name: true,
+        entitlementDays: true,
+        isActive: true,
+        leaveRequests: {
+          where: {
+            employeeId: employee.id,
+            status: "APPROVED",
+          },
+          select: {
+            startDate: true,
+            endDate: true,
+          },
+        },
+      },
+    }),
+
+    prisma.leaveRequest.findFirst({
+      where: {
+        employeeId: employee.id,
+      },
+      orderBy: [
+        {
+          createdAt: "desc",
+        },
+        {
+          id: "asc",
+        },
+      ],
+      select: {
+        id: true,
+        status: true,
+        startDate: true,
+        endDate: true,
+        createdAt: true,
+        decidedAt: true,
+        leaveType: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  const leaveBalances = leaveTypes.map((leaveType) => {
+    const usedDays = leaveType.leaveRequests.reduce(
+      (total, request) =>
+        total +
+        calculateLeaveDays(
+          request.startDate.toISOString().slice(0, 10),
+          request.endDate.toISOString().slice(0, 10),
+        ),
+      0,
+    );
+
+    return {
+      leaveTypeId: leaveType.id,
+      leaveTypeName: leaveType.name,
+      isActive: leaveType.isActive,
+      entitlementDays: leaveType.entitlementDays,
+      usedDays,
+      remainingDays: leaveType.entitlementDays - usedDays,
+    };
+  });
+
+  return {
+    leaveBalances,
+    latestRequest,
+  };
+}

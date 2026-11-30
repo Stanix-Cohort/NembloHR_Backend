@@ -12,6 +12,8 @@ import {
   decideLeaveRequest,
   listAvailableLeaveTypes,
   listEmployeeLeaveRequests,
+  getEmployeeLeaveRequestById,
+  getEmployeeLeaveSummary,
 } from "./leave.service.js";
 
 import {
@@ -454,6 +456,88 @@ export async function listEmployeeLeaveRequestsController(
 
     return sendResponse(res, 500, false, null, {
       message: "Unable to retrieve your leave requests.",
+    });
+  }
+}
+
+/**
+ * Retrieves an individual leave request belonging to
+ * the authenticated employee.
+ *
+ * GET /leave/my/:id
+ */
+export async function getEmployeeLeaveRequestByIdController(
+  req: Request,
+  res: Response,
+) {
+  if (!req.user) {
+    return sendResponse(res, 401, false, null, {
+      message: "Authentication is required to view leave request details.",
+    });
+  }
+
+  const validation = leaveRequestIdSchema.safeParse(req.params);
+
+  if (!validation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave request ID.",
+      details: validation.error.issues,
+    });
+  }
+
+  try {
+    const leaveRequest = await getEmployeeLeaveRequestById(
+      req.user.id,
+      validation.data.id,
+    );
+
+    return sendResponse(res, 200, true, leaveRequest);
+  } catch (error) {
+    if (error instanceof LeaveRequestError) {
+      return sendResponse(res, error.statusCode, false, null, {
+        message: error.message,
+      });
+    }
+
+    console.error("Get employee leave request error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to retrieve leave request details.",
+    });
+  }
+}
+
+/**
+ * Retrieves the authenticated employee's leave summary
+ * and available leave balances.
+ *
+ * GET /leave/my/summary
+ */
+export async function getEmployeeLeaveSummaryController(
+  req: Request,
+  res: Response,
+) {
+  if (!req.user) {
+    return sendResponse(res, 401, false, null, {
+      message: "Authentication is required to view your leave summary.",
+    });
+  }
+
+  try {
+    const summary = await getEmployeeLeaveSummary(req.user.id);
+
+    return sendResponse(res, 200, true, summary);
+  } catch (error) {
+    if (error instanceof LeaveRequestError) {
+      return sendResponse(res, error.statusCode, false, null, {
+        message: error.message,
+      });
+    }
+
+    console.error("Get employee leave summary error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to retrieve your leave summary.",
     });
   }
 }

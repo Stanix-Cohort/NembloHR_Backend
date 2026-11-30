@@ -11,6 +11,8 @@ import {
   decideLeaveRequestController,
   listAvailableLeaveTypesController,
   listEmployeeLeaveRequestsController,
+  getEmployeeLeaveRequestByIdController,
+  getEmployeeLeaveSummaryController,
 } from "./leave.controller.js";
 
 import {
@@ -35,6 +37,20 @@ router.get(
 
 // Employee leave request history.
 router.get("/my", authorize("EMPLOYEE"), listEmployeeLeaveRequestsController);
+
+// Employee leave summary and balance.
+router.get(
+  "/my/summary",
+  authorize("EMPLOYEE"),
+  getEmployeeLeaveSummaryController,
+);
+
+// Employee individual leave request details.
+router.get(
+  "/my/:id",
+  authorize("EMPLOYEE"),
+  getEmployeeLeaveRequestByIdController,
+);
 
 // Employee leave request submission.
 router.post("/my", authorize("EMPLOYEE"), createEmployeeLeaveRequestController);
