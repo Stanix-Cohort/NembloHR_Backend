@@ -52,14 +52,27 @@ export const createEmployeeSchema = z.object({
 
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 /**
- * Validates partial employee update requests.
+ * Accepts boolean values from JSON and string values from multipart forms.
  */
-export const updateEmployeeSchema = createEmployeeSchema
-  .partial()
-  .refine(
-    (data) => Object.keys(data).length > 0,
-    "At least one employee field must be provided for an update.",
-  );
+const optionalMultipartBoolean = z.preprocess(
+  (value) => {
+    if (value === "true") return true;
+    if (value === "false") return false;
+    return value;
+  },
+  z.boolean(),
+);
+
+/**
+ * Validates partial employee update requests.
+ *
+ * An empty body is allowed at schema level because a request may
+ * contain only a profile-picture file. The controller verifies
+ * that the request contains an actual update.
+ */
+export const updateEmployeeSchema = createEmployeeSchema.partial().extend({
+  removeProfilePicture: optionalMultipartBoolean.optional(),
+});
 
 export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
 

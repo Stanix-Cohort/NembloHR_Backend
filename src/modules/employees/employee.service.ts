@@ -10,6 +10,11 @@ import type {
   UpdateEmployeeStatusInput,
 } from "./employee.validation.js";
 
+interface EmployeeProfilePictureUpload {
+  url: string;
+  publicId: string;
+}
+
 /**
  * Generates a cryptographically secure temporary password.
  *
@@ -58,7 +63,10 @@ function generateTemporaryPassword(): string {
  * The temporary password is returned once to the Admin.
  * It is never stored in plaintext.
  */
-export async function createEmployee(input: CreateEmployeeInput) {
+export async function createEmployee(
+  input: CreateEmployeeInput,
+  profilePicture?: EmployeeProfilePictureUpload,
+) {
   const temporaryPassword = generateTemporaryPassword();
 
   // Hash the password before opening the database transaction.
@@ -141,6 +149,8 @@ export async function createEmployee(input: CreateEmployeeInput) {
         employmentStatus: "ACTIVE",
         userId: user.id,
         departmentId: department.id,
+        profilePictureUrl: profilePicture?.url ?? null,
+        profilePicturePublicId: profilePicture?.publicId ?? null,
       },
       select: {
         id: true,
@@ -150,6 +160,7 @@ export async function createEmployee(input: CreateEmployeeInput) {
         jobTitle: true,
         startDate: true,
         employmentStatus: true,
+        profilePictureUrl: true,
         department: {
           select: {
             id: true,
@@ -225,6 +236,7 @@ export async function listEmployees(filters: ListEmployeesInput) {
       startDate: true,
       employmentStatus: true,
       departmentId: true,
+      profilePictureUrl: true,
 
       department: {
         select: {
@@ -258,6 +270,7 @@ export async function getEmployeeById(id: string) {
       phone: true,
       jobTitle: true,
       startDate: true,
+      profilePictureUrl: true,
       employmentStatus: true,
       departmentId: true,
 
@@ -294,6 +307,7 @@ export async function getMyEmployeeProfile(userId: string) {
       phone: true,
       jobTitle: true,
       startDate: true,
+      profilePictureUrl: true,
       employmentStatus: true,
       departmentId: true,
 
@@ -317,7 +331,11 @@ export async function getMyEmployeeProfile(userId: string) {
  * If the work email changes, the associated User username
  * is updated within the same transaction.
  */
-export async function updateEmployee(id: string, input: UpdateEmployeeInput) {
+export async function updateEmployee(
+  id: string,
+  input: UpdateEmployeeInput,
+  profilePicture?: EmployeeProfilePictureUpload | null,
+) {
   return prisma.$transaction(async (tx) => {
     // Find the employee and their associated authentication account.
     const existingEmployee = await tx.employee.findUnique({
@@ -325,6 +343,7 @@ export async function updateEmployee(id: string, input: UpdateEmployeeInput) {
       select: {
         id: true,
         userId: true,
+        profilePicturePublicId: true,
       },
     });
 
@@ -421,9 +440,13 @@ export async function updateEmployee(id: string, input: UpdateEmployeeInput) {
       ...(input.departmentId !== undefined && {
         departmentId: input.departmentId,
       }),
+      ...(profilePicture !== undefined && {
+        profilePictureUrl: profilePicture?.url ?? null,
+        profilePicturePublicId: profilePicture?.publicId ?? null,
+      }),
     };
 
-    return tx.employee.update({
+    const employee = await tx.employee.update({
       where: {
         id,
       },
@@ -437,6 +460,7 @@ export async function updateEmployee(id: string, input: UpdateEmployeeInput) {
         startDate: true,
         employmentStatus: true,
         departmentId: true,
+        profilePictureUrl: true,
         department: {
           select: {
             id: true,
@@ -447,6 +471,14 @@ export async function updateEmployee(id: string, input: UpdateEmployeeInput) {
         updatedAt: true,
       },
     });
+
+    return {
+      employee,
+      previousProfilePicturePublicId:
+        profilePicture !== undefined
+          ? existingEmployee.profilePicturePublicId
+          : null,
+    };
   });
 }
 
@@ -545,7 +577,6 @@ export async function updateEmployeeStatus(
   );
 }
 
-
 /**
  * Resets an active employee's login password.
  *
@@ -608,10 +639,7 @@ export async function resetEmployeePassword(id: string) {
         throw new Error("EMPLOYEE_ACCOUNT_NOT_FOUND");
       }
 
-      if (
-        employee.employmentStatus !== "ACTIVE" ||
-        !user.isActive
-      ) {
+      if (employee.employmentStatus !== "ACTIVE" || !user.isActive) {
         throw new Error("EMPLOYEE_ACCOUNT_INACTIVE");
       }
 

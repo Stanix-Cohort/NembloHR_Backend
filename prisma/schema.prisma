@@ -94,6 +94,11 @@ model Employee {
   jobTitle          String
   startDate         DateTime          @db.Date
   employmentStatus  EmploymentStatus  @default(ACTIVE)
+
+  // Optional employee profile picture (Cloudinary).
+  profilePictureUrl      String?
+  profilePicturePublicId String?
+
   attendanceRecords Attendance[]
   assetAssignments  AssetAssignment[]
   assetFeedback     AssetFeedback[]

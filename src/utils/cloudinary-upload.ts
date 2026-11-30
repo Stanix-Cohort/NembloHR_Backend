@@ -19,6 +19,7 @@ interface CloudinaryUploadResult {
 export function uploadAssetToCloudinary(
   file: Express.Multer.File,
   resourceType: CloudinaryResourceType,
+  folder = "nemblohr/assets",
 ): Promise<CloudinaryUploadResult> {
   if (!cloudinaryConfigured) {
     throw new Error("CLOUDINARY_NOT_CONFIGURED");
@@ -32,7 +33,7 @@ export function uploadAssetToCloudinary(
   return new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
       {
-        folder: "nemblohr/assets",
+        folder,
         resource_type: resourceType,
         public_id: publicId,
       },

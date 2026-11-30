@@ -1,4 +1,8 @@
 import type { Request, Response } from "express";
+import {
+  uploadAssetToCloudinary,
+  deleteAssetFromCloudinary,
+} from "../../utils/cloudinary-upload.js";
 
 import {
   createEmployee,
@@ -49,10 +53,29 @@ function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
+async function cleanupUploadedProfilePicture(publicId: string) {
+  try {
+    await deleteAssetFromCloudinary(publicId, "image");
+  } catch (error) {
+    console.error("Profile picture cleanup error:", error);
+  }
+}
+
+async function deletePreviousProfilePicture(publicId: string | null) {
+  if (!publicId) return;
+
+  try {
+    await deleteAssetFromCloudinary(publicId, "image");
+  } catch (error) {
+    console.error("Previous profile picture deletion error:", error);
+  }
+}
+
 /**
  * Creates a new employee and provisions their login account.
  * POST /employees
  */
+
 export async function createEmployeeController(req: Request, res: Response) {
   const validation = createEmployeeSchema.safeParse(req.body);
 
@@ -63,11 +86,47 @@ export async function createEmployeeController(req: Request, res: Response) {
     });
   }
 
+  let uploadedProfilePicture: { url: string; publicId: string } | undefined;
+
+  // Upload the optional profile picture before creating the employee.
+  if (req.file) {
+    try {
+      uploadedProfilePicture = await uploadAssetToCloudinary(
+        req.file,
+        "image",
+        "nemblohr/employees",
+      );
+    } catch (error) {
+      console.error("Employee profile picture upload error:", error);
+
+      if (
+        error instanceof Error &&
+        error.message === "CLOUDINARY_NOT_CONFIGURED"
+      ) {
+        return sendResponse(res, 503, false, null, {
+          message: "Profile picture upload is currently unavailable.",
+        });
+      }
+
+      return sendResponse(res, 502, false, null, {
+        message: "Unable to upload employee profile picture.",
+      });
+    }
+  }
+
   try {
-    const result = await createEmployee(validation.data);
+    const result = await createEmployee(
+      validation.data,
+      uploadedProfilePicture,
+    );
 
     return sendResponse(res, 201, true, result);
   } catch (error) {
+    // Prevent orphaned Cloudinary images if employee creation fails.
+    if (uploadedProfilePicture) {
+      await cleanupUploadedProfilePicture(uploadedProfilePicture.publicId);
+    }
+
     if (error instanceof Error) {
       switch (error.message) {
         case "DEPARTMENT_NOT_FOUND":
@@ -199,6 +258,7 @@ export async function getMyEmployeeProfileController(
  * Updates an employee's HR information.
  * PATCH /employees/:id
  */
+
 export async function updateEmployeeController(req: Request, res: Response) {
   const paramsValidation = employeeIdSchema.safeParse(req.params);
   const bodyValidation = updateEmployeeSchema.safeParse(req.body);
@@ -217,14 +277,83 @@ export async function updateEmployeeController(req: Request, res: Response) {
     });
   }
 
+  const hasEmployeeFields = Object.keys(bodyValidation.data).some(
+    (key) => key !== "removeProfilePicture",
+  );
+
+  const hasPictureUpload = Boolean(req.file);
+  const shouldRemovePicture = bodyValidation.data.removeProfilePicture === true;
+
+  // Reject conflicting picture instructions.
+  if (hasPictureUpload && shouldRemovePicture) {
+    return sendResponse(res, 400, false, null, {
+      message: "Upload a new picture or remove the existing picture, not both.",
+    });
+  }
+
+  // Reject requests that contain nothing to update.
+  if (!hasEmployeeFields && !hasPictureUpload && !shouldRemovePicture) {
+    return sendResponse(res, 400, false, null, {
+      message: "Provide at least one employee field or profile picture change.",
+    });
+  }
+
+  let uploadedProfilePicture: { url: string; publicId: string } | undefined;
+
+  // Upload a replacement picture when supplied.
+  if (req.file) {
+    try {
+      uploadedProfilePicture = await uploadAssetToCloudinary(
+        req.file,
+        "image",
+        "nemblohr/employees",
+      );
+    } catch (error) {
+      console.error("Employee profile picture upload error:", error);
+
+      if (
+        error instanceof Error &&
+        error.message === "CLOUDINARY_NOT_CONFIGURED"
+      ) {
+        return sendResponse(res, 503, false, null, {
+          message: "Profile picture upload is currently unavailable.",
+        });
+      }
+
+      return sendResponse(res, 502, false, null, {
+        message: "Unable to upload employee profile picture.",
+      });
+    }
+  }
+
+  // undefined = preserve existing picture
+  // null = remove existing picture
+  // object = replace with newly uploaded picture
+  const profilePictureChange = uploadedProfilePicture
+    ? uploadedProfilePicture
+    : shouldRemovePicture
+      ? null
+      : undefined;
+
   try {
-    const employee = await updateEmployee(
+    const result = await updateEmployee(
       paramsValidation.data.id,
       bodyValidation.data,
+      profilePictureChange,
     );
 
-    return sendResponse(res, 200, true, employee);
+    // Delete the previous image only after the database update succeeds.
+    if (profilePictureChange !== undefined) {
+      await deletePreviousProfilePicture(result.previousProfilePicturePublicId);
+    }
+
+    return sendResponse(res, 200, true, result.employee);
   } catch (error) {
+    // Clean up a newly uploaded image if the database update fails.
+    if (uploadedProfilePicture) {
+      await cleanupUploadedProfilePicture(uploadedProfilePicture.publicId);
+    }
+
     if (error instanceof Error) {
       switch (error.message) {
         case "EMPLOYEE_NOT_FOUND":
