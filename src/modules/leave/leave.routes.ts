@@ -8,6 +8,7 @@ import {
   updateLeaveTypeStatusController,
   listLeaveRequestsController,
   createEmployeeLeaveRequestController,
+  decideLeaveRequestController,
 } from "./leave.controller.js";
 
 import {
@@ -42,6 +43,13 @@ router.patch(
   "/types/:id/status",
   authorize("ADMIN"),
   updateLeaveTypeStatusController,
+);
+
+// Admin approves or declines an employee leave request.
+router.patch(
+  "/requests/:id/decision",
+  authorize("ADMIN"),
+  decideLeaveRequestController,
 );
 
 export default router;

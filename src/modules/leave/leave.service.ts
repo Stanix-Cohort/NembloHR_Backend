@@ -7,6 +7,7 @@ import type {
   ListLeaveTypesInput,
   ListLeaveRequestsInput,
   CreateLeaveRequestInput,
+  DecideLeaveRequestInput,
 } from "./leave.validation.js";
 
 /**
@@ -558,5 +559,89 @@ export async function createEmployeeLeaveRequest(
       ...leaveRequest,
       leaveDays,
     };
+  });
+}
+
+
+/**
+ * Approves or declines an employee leave request.
+ *
+ * Only PENDING requests can be decided.
+ * The decision is atomic to prevent multiple Admins
+ * from deciding the same request concurrently.
+ */
+export async function decideLeaveRequest(
+  id: string,
+  adminUserId: string,
+  input: DecideLeaveRequestInput,
+) {
+  return prisma.$transaction(async (tx) => {
+    // Atomically update only a request that is still pending.
+    const updateResult = await tx.leaveRequest.updateMany({
+      where: {
+        id,
+        status: "PENDING",
+      },
+      data: {
+        status: input.status,
+        adminComment: input.adminComment,
+        decidedAt: new Date(),
+        decidedById: adminUserId,
+      },
+    });
+
+    // No row was updated: determine whether it is missing
+    // or has already been decided.
+    if (updateResult.count === 0) {
+      const existingRequest = await tx.leaveRequest.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          status: true,
+        },
+      });
+
+      if (!existingRequest) {
+        throw new LeaveRequestError(
+          "Leave request not found.",
+          404,
+        );
+      }
+
+      throw new LeaveRequestError(
+        "This leave request has already been decided.",
+        409,
+      );
+    }
+
+    // Return the updated request with the relevant details.
+    return tx.leaveRequest.findUniqueOrThrow({
+      where: { id },
+      select: {
+        id: true,
+        startDate: true,
+        endDate: true,
+        reason: true,
+        status: true,
+        adminComment: true,
+        decidedAt: true,
+        decidedById: true,
+        createdAt: true,
+        updatedAt: true,
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            workEmail: true,
+          },
+        },
+        leaveType: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
   });
 }

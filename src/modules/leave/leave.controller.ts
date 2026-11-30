@@ -9,6 +9,7 @@ import {
   listLeaveRequests,
   createEmployeeLeaveRequest,
   LeaveRequestError,
+  decideLeaveRequest,
 } from "./leave.service.js";
 
 import {
@@ -19,6 +20,8 @@ import {
   updateLeaveTypeStatusSchema,
   listLeaveRequestsSchema,
   createLeaveRequestSchema,
+  decideLeaveRequestSchema,
+  leaveRequestIdSchema,
 } from "./leave.validation.js";
 
 /**
@@ -323,6 +326,66 @@ export async function createEmployeeLeaveRequestController(
 
     return sendResponse(res, 500, false, null, {
       message: "Unable to submit leave request.",
+    });
+  }
+}
+
+
+/**
+ * Approves or declines an employee leave request.
+ *
+ * The Admin identity is obtained from the authenticated session.
+ * Only pending requests can be decided.
+ *
+ * PATCH /leave/requests/:id/decision
+ */
+export async function decideLeaveRequestController(
+  req: Request,
+  res: Response,
+) {
+  if (!req.user) {
+    return sendResponse(res, 401, false, null, {
+      message: "Authentication is required to decide a leave request.",
+    });
+  }
+
+  const idValidation = leaveRequestIdSchema.safeParse(req.params);
+
+  if (!idValidation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave request ID.",
+      details: idValidation.error.issues,
+    });
+  }
+
+  const bodyValidation = decideLeaveRequestSchema.safeParse(req.body);
+
+  if (!bodyValidation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave decision information.",
+      details: bodyValidation.error.issues,
+    });
+  }
+
+  try {
+    const result = await decideLeaveRequest(
+      idValidation.data.id,
+      req.user.id,
+      bodyValidation.data,
+    );
+
+    return sendResponse(res, 200, true, result);
+  } catch (error) {
+    if (error instanceof LeaveRequestError) {
+      return sendResponse(res, error.statusCode, false, null, {
+        message: error.message,
+      });
+    }
+
+    console.error("Decide leave request error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to process the leave decision.",
     });
   }
 }

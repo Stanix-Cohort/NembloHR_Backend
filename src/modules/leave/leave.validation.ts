@@ -240,3 +240,34 @@ export const createLeaveRequestSchema = z
 export type CreateLeaveRequestInput = z.infer<
   typeof createLeaveRequestSchema
 >;
+
+
+/**
+ * Validates Admin decisions on employee leave requests.
+ *
+ * Only APPROVED and DECLINED are permitted.
+ * Admin comments are optional.
+ */
+export const decideLeaveRequestSchema = z.object({
+  status: z.enum(["APPROVED", "DECLINED"], {
+    error: "Decision must be APPROVED or DECLINED.",
+  }),
+
+  adminComment: z
+    .string()
+    .trim()
+    .max(1000, "Admin comment must not exceed 1000 characters.")
+    .optional()
+    .transform((value) => value || null),
+});
+
+export type DecideLeaveRequestInput = z.infer<
+  typeof decideLeaveRequestSchema
+>;
+
+/**
+ * Validates leave request ID route parameters.
+ */
+export const leaveRequestIdSchema = z.object({
+  id: z.string().trim().min(1, "Leave request ID is required."),
+});
