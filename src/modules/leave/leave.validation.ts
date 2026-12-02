@@ -121,9 +121,7 @@ export const listLeaveRequestsSchema = z
       .max(100, "Search must not exceed 100 characters.")
       .optional(),
 
-    status: z
-      .enum(["all", "pending", "approved", "declined"])
-      .default("all"),
+    status: z.enum(["all", "pending", "approved", "declined"]).default("all"),
 
     leaveTypeId: z
       .string()
@@ -133,19 +131,13 @@ export const listLeaveRequestsSchema = z
 
     startDate: z
       .string()
-      .regex(
-        /^\d{4}-\d{2}-\d{2}$/,
-        "Start date must use YYYY-MM-DD format.",
-      )
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Start date must use YYYY-MM-DD format.")
       .refine(isValidCalendarDate, "Please provide a valid start date.")
       .optional(),
 
     endDate: z
       .string()
-      .regex(
-        /^\d{4}-\d{2}-\d{2}$/,
-        "End date must use YYYY-MM-DD format.",
-      )
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "End date must use YYYY-MM-DD format.")
       .refine(isValidCalendarDate, "Please provide a valid end date.")
       .optional(),
 
@@ -175,11 +167,7 @@ export const listLeaveRequestsSchema = z
       });
     }
 
-    if (
-      data.startDate &&
-      data.endDate &&
-      data.endDate < data.startDate
-    ) {
+    if (data.startDate && data.endDate && data.endDate < data.startDate) {
       ctx.addIssue({
         code: "custom",
         message: "End date cannot be before start date.",
@@ -188,8 +176,41 @@ export const listLeaveRequestsSchema = z
     }
   });
 
-export type ListLeaveRequestsInput = z.infer<
-  typeof listLeaveRequestsSchema
+export type ListLeaveRequestsInput = z.infer<typeof listLeaveRequestsSchema>;
+
+/**
+ * Validates Admin-wide annual leave balance filters.
+ */
+export const listLeaveBalancesSchema = z.object({
+  year: z.coerce
+    .number()
+    .int("Year must be a whole number.")
+    .min(2000, "Year must be 2000 or later.")
+    .max(2100, "Year cannot be later than 2100.")
+    .default(new Date().getUTCFullYear()),
+
+  search: z
+    .string()
+    .trim()
+    .max(100, "Search must not exceed 100 characters.")
+    .optional(),
+
+  page: z.coerce
+    .number()
+    .int("Page must be a whole number.")
+    .min(1, "Page must be at least 1.")
+    .default(1),
+
+  limit: z.coerce
+    .number()
+    .int("Limit must be a whole number.")
+    .min(1, "Limit must be at least 1.")
+    .max(100, "Limit cannot exceed 100.")
+    .default(10),
+});
+
+export type ListLeaveBalancesInput = z.infer<
+  typeof listLeaveBalancesSchema
 >;
 
 /**
@@ -200,25 +221,16 @@ export type ListLeaveRequestsInput = z.infer<
  */
 export const createLeaveRequestSchema = z
   .object({
-    leaveTypeId: z
-      .string()
-      .trim()
-      .min(1, "Leave type is required."),
+    leaveTypeId: z.string().trim().min(1, "Leave type is required."),
 
     startDate: z
       .string()
-      .regex(
-        /^\d{4}-\d{2}-\d{2}$/,
-        "Start date must use YYYY-MM-DD format.",
-      )
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Start date must use YYYY-MM-DD format.")
       .refine(isValidCalendarDate, "Please provide a valid start date."),
 
     endDate: z
       .string()
-      .regex(
-        /^\d{4}-\d{2}-\d{2}$/,
-        "End date must use YYYY-MM-DD format.",
-      )
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "End date must use YYYY-MM-DD format.")
       .refine(isValidCalendarDate, "Please provide a valid end date."),
 
     reason: z
@@ -237,10 +249,7 @@ export const createLeaveRequestSchema = z
     }
   });
 
-export type CreateLeaveRequestInput = z.infer<
-  typeof createLeaveRequestSchema
->;
-
+export type CreateLeaveRequestInput = z.infer<typeof createLeaveRequestSchema>;
 
 /**
  * Validates Admin decisions on employee leave requests.
@@ -261,9 +270,7 @@ export const decideLeaveRequestSchema = z.object({
     .transform((value) => value || null),
 });
 
-export type DecideLeaveRequestInput = z.infer<
-  typeof decideLeaveRequestSchema
->;
+export type DecideLeaveRequestInput = z.infer<typeof decideLeaveRequestSchema>;
 
 /**
  * Validates leave request ID route parameters.

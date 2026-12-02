@@ -71,6 +71,7 @@ model User {
   employee        Employee?
   refreshSessions RefreshSession[]
   auditLogs       AuditLog[]
+  notifications   Notification[]
 
   assetAssignmentsCreated  AssetAssignment[] @relation("AssetAssignedBy")
   assetAssignmentsReturned AssetAssignment[] @relation("AssetReturnedBy")
@@ -87,13 +88,13 @@ model User {
 // EMPLOYEE MANAGEMENT
 
 model Employee {
-  id                String            @id @default(cuid())
-  fullName          String
-  workEmail         String            @unique
-  phone             String?
-  jobTitle          String
-  startDate         DateTime          @db.Date
-  employmentStatus  EmploymentStatus  @default(ACTIVE)
+  id               String           @id @default(cuid())
+  fullName         String
+  workEmail        String           @unique
+  phone            String?
+  jobTitle         String
+  startDate        DateTime         @db.Date
+  employmentStatus EmploymentStatus @default(ACTIVE)
 
   // Optional employee profile picture (Cloudinary).
   profilePictureUrl      String?
@@ -350,4 +351,30 @@ model AssetFeedback {
   @@index([assignmentId])
   @@index([employeeId])
   @@map("asset_feedback")
+}
+
+enum NotificationType {
+  LEAVE_REQUEST_SUBMITTED
+  LEAVE_REQUEST_APPROVED
+  LEAVE_REQUEST_DECLINED
+  ASSET_ASSIGNED
+}
+
+model Notification {
+  id          String @id @default(cuid())
+  recipientId String
+  recipient   User   @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  type     NotificationType
+  title    String
+  message  String
+  metadata Json?
+  readAt   DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([recipientId, createdAt])
+  @@index([recipientId, readAt])
+  @@index([recipientId, type])
+  @@map("notifications")
 }

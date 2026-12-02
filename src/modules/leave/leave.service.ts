@@ -1,4 +1,5 @@
 import { prisma } from "../../database/prisma.js";
+import { createNotification } from "../notification/notification.service.js";
 
 import type {
   CreateLeaveTypeInput,
@@ -8,6 +9,7 @@ import type {
   ListLeaveRequestsInput,
   CreateLeaveRequestInput,
   DecideLeaveRequestInput,
+  ListLeaveBalancesInput,
 } from "./leave.validation.js";
 
 /**
@@ -67,6 +69,33 @@ function calculateLeaveDays(startDate: string, endDate: string): number {
   }
 
   return totalDays;
+}
+
+/**
+ * Calculates approved leave days that fall within a calendar year.
+ *
+ * Requests crossing calendar years are clipped to the
+ * selected year's boundaries before calculating working days.
+ */
+function calculateLeaveDaysForYear(
+  startDate: Date,
+  endDate: Date,
+  year: number,
+): number {
+  const yearStart = new Date(Date.UTC(year, 0, 1));
+  const yearEnd = new Date(Date.UTC(year, 11, 31));
+
+  const clippedStart = startDate > yearStart ? startDate : yearStart;
+  const clippedEnd = endDate < yearEnd ? endDate : yearEnd;
+
+  if (clippedStart > clippedEnd) {
+    return 0;
+  }
+
+  return calculateLeaveDays(
+    clippedStart.toISOString().slice(0, 10),
+    clippedEnd.toISOString().slice(0, 10),
+  );
 }
 
 export class LeaveRequestError extends Error {
@@ -449,6 +478,7 @@ export async function createEmployeeLeaveRequest(
         id: employee.id,
       },
       select: {
+        fullName: true,
         employmentStatus: true,
         user: {
           select: {
@@ -542,6 +572,33 @@ export async function createEmployeeLeaveRequest(
       },
     });
 
+    // Notify all active Admin users about the new leave request.
+    const admins = await tx.user.findMany({
+      where: {
+        role: "ADMIN",
+        isActive: true,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    await Promise.all(
+      admins.map((admin) =>
+        createNotification(tx, {
+          recipientId: admin.id,
+          type: "LEAVE_REQUEST_SUBMITTED",
+          title: "New leave request",
+          message: `${currentEmployee.fullName} submitted a ${leaveType.name} request.`,
+          metadata: {
+            leaveRequestId: leaveRequest.id,
+            employeeId: employee.id,
+            leaveTypeId: leaveType.id,
+          },
+        }),
+      ),
+    );
+
     return {
       ...leaveRequest,
       leaveDays,
@@ -597,8 +654,9 @@ export async function decideLeaveRequest(
       );
     }
 
-    // Return the updated request with the relevant details.
-    return tx.leaveRequest.findUniqueOrThrow({
+    // Retrieve the updated request, including the employee's
+    // authenticated User ID for notification delivery.
+    const updatedRequest = await tx.leaveRequest.findUniqueOrThrow({
       where: { id },
       select: {
         id: true,
@@ -614,6 +672,7 @@ export async function decideLeaveRequest(
         employee: {
           select: {
             id: true,
+            userId: true,
             fullName: true,
             workEmail: true,
           },
@@ -626,6 +685,43 @@ export async function decideLeaveRequest(
         },
       },
     });
+
+    // Build the notification according to the Admin's decision.
+    const isApproved = input.status === "APPROVED";
+
+    const title = isApproved
+      ? "Leave request approved"
+      : "Leave request declined";
+
+    const decisionMessage = isApproved
+      ? `Your ${updatedRequest.leaveType.name} request has been approved.`
+      : `Your ${updatedRequest.leaveType.name} request has been declined.`;
+
+    const message = input.adminComment?.trim()
+      ? `${decisionMessage} Admin comment: ${input.adminComment.trim()}`
+      : decisionMessage;
+
+    await createNotification(tx, {
+      recipientId: updatedRequest.employee.userId,
+      type: isApproved ? "LEAVE_REQUEST_APPROVED" : "LEAVE_REQUEST_DECLINED",
+      title,
+      message,
+      metadata: {
+        leaveRequestId: updatedRequest.id,
+        leaveTypeId: updatedRequest.leaveType.id,
+        status: updatedRequest.status,
+        decidedAt: updatedRequest.decidedAt?.toISOString() ?? null,
+      },
+    });
+
+    // Keep the public response shape unchanged.
+    // The employee's internal User ID is only used for notification delivery.
+    const { userId: _userId, ...employeeDetails } = updatedRequest.employee;
+
+    return {
+      ...updatedRequest,
+      employee: employeeDetails,
+    };
   });
 }
 
@@ -705,7 +801,6 @@ export async function listEmployeeLeaveRequests(userId: string) {
   });
 }
 
-
 /**
  * Retrieves an individual leave request belonging to
  * the authenticated employee.
@@ -784,6 +879,10 @@ export async function getEmployeeLeaveRequestById(
  * GET /leave/my/summary
  */
 export async function getEmployeeLeaveSummary(userId: string) {
+  const currentYear = new Date().getUTCFullYear();
+  const yearStart = new Date(Date.UTC(currentYear, 0, 1));
+  const yearEnd = new Date(Date.UTC(currentYear, 11, 31));
+
   const employee = await prisma.employee.findUnique({
     where: {
       userId,
@@ -811,6 +910,12 @@ export async function getEmployeeLeaveSummary(userId: string) {
           where: {
             employeeId: employee.id,
             status: "APPROVED",
+            startDate: {
+              lte: yearEnd,
+            },
+            endDate: {
+              gte: yearStart,
+            },
           },
           select: {
             startDate: true,
@@ -853,9 +958,10 @@ export async function getEmployeeLeaveSummary(userId: string) {
     const usedDays = leaveType.leaveRequests.reduce(
       (total, request) =>
         total +
-        calculateLeaveDays(
-          request.startDate.toISOString().slice(0, 10),
-          request.endDate.toISOString().slice(0, 10),
+        calculateLeaveDaysForYear(
+          request.startDate,
+          request.endDate,
+          currentYear,
         ),
       0,
     );
@@ -871,7 +977,139 @@ export async function getEmployeeLeaveSummary(userId: string) {
   });
 
   return {
+    year: currentYear,
     leaveBalances,
     latestRequest,
+  };
+}
+
+/**
+ * Retrieves annual leave balances for all employees.
+ *
+ * Includes employees with no leave usage.
+ * Only approved leave days within the selected calendar year
+ * consume entitlement.
+ * Requests crossing calendar years are clipped to the year.
+ *
+ * GET /leave/balances
+ */
+export async function listLeaveBalances(filters: ListLeaveBalancesInput) {
+  const { year, search, page, limit } = filters;
+
+  const yearStart = new Date(Date.UTC(year, 0, 1));
+  const yearEnd = new Date(Date.UTC(year, 11, 31));
+
+  const where = {
+    ...(search && {
+      OR: [
+        {
+          fullName: {
+            contains: search,
+            mode: "insensitive" as const,
+          },
+        },
+        {
+          workEmail: {
+            contains: search,
+            mode: "insensitive" as const,
+          },
+        },
+      ],
+    }),
+  };
+
+  const skip = (page - 1) * limit;
+
+  const [employees, total, leaveTypes] = await Promise.all([
+    prisma.employee.findMany({
+      where,
+      orderBy: [{ fullName: "asc" }, { id: "asc" }],
+      skip,
+      take: limit,
+      select: {
+        id: true,
+        fullName: true,
+        workEmail: true,
+        jobTitle: true,
+        department: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        leaveRequests: {
+          where: {
+            status: "APPROVED",
+            startDate: {
+              lte: yearEnd,
+            },
+            endDate: {
+              gte: yearStart,
+            },
+          },
+          select: {
+            leaveTypeId: true,
+            startDate: true,
+            endDate: true,
+          },
+        },
+      },
+    }),
+
+    prisma.employee.count({ where }),
+
+    prisma.leaveType.findMany({
+      orderBy: {
+        name: "asc",
+      },
+      select: {
+        id: true,
+        name: true,
+        entitlementDays: true,
+        isActive: true,
+      },
+    }),
+  ]);
+
+  const items = employees.map((employee) => {
+    const leaveBalances = leaveTypes.map((leaveType) => {
+      const usedDays = employee.leaveRequests
+        .filter((request) => request.leaveTypeId === leaveType.id)
+        .reduce(
+          (totalDays, request) =>
+            totalDays +
+            calculateLeaveDaysForYear(request.startDate, request.endDate, year),
+          0,
+        );
+
+      return {
+        leaveTypeId: leaveType.id,
+        leaveTypeName: leaveType.name,
+        isActive: leaveType.isActive,
+        entitlementDays: leaveType.entitlementDays,
+        usedDays,
+        remainingDays: leaveType.entitlementDays - usedDays,
+      };
+    });
+
+    const { leaveRequests: _leaveRequests, ...employeeDetails } = employee;
+
+    return {
+      employee: employeeDetails,
+      leaveBalances,
+    };
+  });
+
+  return {
+    year,
+    items,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+      hasNextPage: page * limit < total,
+      hasPreviousPage: page > 1,
+    },
   };
 }

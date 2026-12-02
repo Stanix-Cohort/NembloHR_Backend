@@ -6,6 +6,7 @@ import employeeRoutes from "../modules/employees/employee.routes.js";
 import attendanceRoutes from "../modules/attendance/attendance.routes.js";
 import assetRoutes from "../modules/assets/asset.routes.js";
 import leaveRoutes from "../modules/leave/leave.routes.js";
+import notificationRoutes from "../modules/notification/notification.routes.js";
 
 const router = Router();
 
@@ -16,5 +17,6 @@ router.use("/employees", employeeRoutes);
 router.use("/attendance", attendanceRoutes);
 router.use("/assets", assetRoutes);
 router.use("/leave", leaveRoutes);
+router.use("/notifications", notificationRoutes);
 
 export default router;

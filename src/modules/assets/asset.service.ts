@@ -1,4 +1,5 @@
 import { prisma } from "../../database/prisma.js";
+import { createNotification } from "../notification/notification.service.js";
 
 import type {
   CreateAssetInput,
@@ -386,6 +387,7 @@ export async function assignAsset(
       where: { id: input.employeeId },
       select: {
         id: true,
+        userId: true,
         employmentStatus: true,
       },
     });
@@ -402,6 +404,8 @@ export async function assignAsset(
       where: { id: assetId },
       select: {
         id: true,
+        assetId: true,
+        name: true,
         status: true,
       },
     });
@@ -429,7 +433,7 @@ export async function assignAsset(
       throw new Error("ASSET_NOT_AVAILABLE");
     }
 
-    return tx.assetAssignment.create({
+    const assignment = await tx.assetAssignment.create({
       data: {
         assetId,
         employeeId: input.employeeId,
@@ -456,6 +460,21 @@ export async function assignAsset(
         },
       },
     });
+
+    // Notify the employee receiving the asset.
+    await createNotification(tx, {
+      recipientId: employee.userId,
+      type: "ASSET_ASSIGNED",
+      title: "Asset assigned to you",
+      message: `${asset.name} (${asset.assetId}) has been assigned to you.`,
+      metadata: {
+        assignmentId: assignment.id,
+        assetId: asset.id,
+        assetReference: asset.assetId,
+      },
+    });
+
+    return assignment;
   });
 }
 
@@ -471,6 +490,8 @@ export async function returnAsset(assetId: string, returnedById: string) {
       where: { id: assetId },
       select: {
         id: true,
+        assetId: true,
+        name: true,
         status: true,
       },
     });

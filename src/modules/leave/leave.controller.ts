@@ -14,6 +14,7 @@ import {
   listEmployeeLeaveRequests,
   getEmployeeLeaveRequestById,
   getEmployeeLeaveSummary,
+  listLeaveBalances,
 } from "./leave.service.js";
 
 import {
@@ -26,6 +27,7 @@ import {
   createLeaveRequestSchema,
   decideLeaveRequestSchema,
   leaveRequestIdSchema,
+  listLeaveBalancesSchema,
 } from "./leave.validation.js";
 
 /**
@@ -538,6 +540,36 @@ export async function getEmployeeLeaveSummaryController(
 
     return sendResponse(res, 500, false, null, {
       message: "Unable to retrieve your leave summary.",
+    });
+  }
+}
+
+/**
+ * Retrieves annual leave balances for all employees.
+ *
+ * Admin access only.
+ *
+ * GET /leave/balances
+ */
+export async function listLeaveBalancesController(req: Request, res: Response) {
+  const validation = listLeaveBalancesSchema.safeParse(req.query);
+
+  if (!validation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave balance filters.",
+      details: validation.error.issues,
+    });
+  }
+
+  try {
+    const result = await listLeaveBalances(validation.data);
+
+    return sendResponse(res, 200, true, result);
+  } catch (error) {
+    console.error("List leave balances error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to retrieve employee leave balances.",
     });
   }
 }

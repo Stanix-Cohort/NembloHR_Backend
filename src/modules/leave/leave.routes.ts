@@ -13,6 +13,7 @@ import {
   listEmployeeLeaveRequestsController,
   getEmployeeLeaveRequestByIdController,
   getEmployeeLeaveSummaryController,
+  listLeaveBalancesController,
 } from "./leave.controller.js";
 
 import {
@@ -57,6 +58,9 @@ router.post("/my", authorize("EMPLOYEE"), createEmployeeLeaveRequestController);
 
 // Admin leave request review.
 router.get("/requests", authorize("ADMIN"), listLeaveRequestsController);
+
+// Admin annual leave balances for all employees.
+router.get("/balances", authorize("ADMIN"), listLeaveBalancesController);
 
 // Admin leave type configuration.
 router.post("/types", authorize("ADMIN"), createLeaveTypeController);
