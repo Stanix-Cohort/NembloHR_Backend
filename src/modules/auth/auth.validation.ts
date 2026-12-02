@@ -52,3 +52,26 @@ export const changePasswordSchema = z
   });
 
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export const generateAdminRecoveryCodeSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+});
+
+export const adminPasswordRecoverySchema = z
+  .object({
+    username: z.string().trim().min(1).max(100).toLowerCase(),
+    recoveryCode: z.string().min(1).max(128),
+    newPassword: z
+      .string()
+      .min(8)
+      .max(128)
+      .regex(/[A-Z]/, "Password must contain an uppercase letter.")
+      .regex(/[a-z]/, "Password must contain a lowercase letter.")
+      .regex(/[0-9]/, "Password must contain a number.")
+      .regex(/[^A-Za-z0-9]/, "Password must contain a special character."),
+    confirmPassword: z.string().min(1).max(128),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "Passwords do not match.",
+    path: ["confirmPassword"],
+  });

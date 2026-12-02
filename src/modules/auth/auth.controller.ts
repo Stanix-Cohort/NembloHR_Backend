@@ -8,9 +8,16 @@ import {
   revokeRefreshSession,
 } from "./session.service.js";
 
-import { loginSchema, changePasswordSchema } from "./auth.validation.js";
+import {
+  loginSchema,
+  changePasswordSchema,
+  generateAdminRecoveryCodeSchema,
+  adminPasswordRecoverySchema,
+} from "./auth.validation.js";
 
 import { login, changePassword } from "./auth.service.js";
+import { generateAdminRecoveryCodeForUser } from "./admin-recovery.service.js";
+import { recoverAdminPassword } from "./admin-password-recovery.service.js";
 
 const REFRESH_COOKIE_NAME = "nemblo_refresh_token";
 
@@ -388,6 +395,207 @@ export async function changePasswordController(
   }
 }
 
+/**
+ * Generates or rotates the authenticated Admin's recovery code.
+ *
+ * The plaintext recovery code is returned once and must be
+ * stored securely by the Admin.
+ */
+export async function generateAdminRecoveryCodeController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        data: null,
+        error: {
+          message: "Authentication is required to generate a recovery code.",
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    const validation = generateAdminRecoveryCodeSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        data: null,
+        error: {
+          message: "Invalid recovery-code request.",
+          details: validation.error.issues.map((issue) => ({
+            field: issue.path.join("."),
+            message: issue.message,
+          })),
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    const result = await generateAdminRecoveryCodeForUser(
+      req.user.id,
+      validation.data.currentPassword,
+    );
+
+    if (!result.success) {
+      if (result.reason === "INVALID_CURRENT_PASSWORD") {
+        res.status(401).json({
+          success: false,
+          data: null,
+          error: {
+            message: "The current password you provided is incorrect.",
+          },
+          meta: {
+            timestamp: new Date().toISOString(),
+          },
+        });
+        return;
+      }
+
+      if (result.reason === "PASSWORD_CHANGE_REQUIRED") {
+        res.status(403).json({
+          success: false,
+          data: null,
+          error: {
+            message:
+              "You must change your password before generating a recovery code.",
+          },
+          meta: {
+            timestamp: new Date().toISOString(),
+          },
+        });
+        return;
+      }
+
+      res.status(403).json({
+        success: false,
+        data: null,
+        error: {
+          message: "This Admin account is unavailable.",
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        recoveryCode: result.recoveryCode,
+        message:
+          "Your recovery code has been generated. Store it securely; it will not be shown again.",
+      },
+      error: null,
+      meta: {
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error("Generate Admin recovery code controller error:", error);
+
+    res.status(500).json({
+      success: false,
+      data: null,
+      error: {
+        message:
+          "An unexpected error occurred while generating your recovery code.",
+      },
+      meta: {
+        timestamp: new Date().toISOString(),
+      },
+    });
+  }
+}
+
+/**
+ * Recovers an Admin account using its one-time recovery code.
+ *
+ * This is a public endpoint. It does not require authentication.
+ */
+export async function recoverAdminPasswordController(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  try {
+    const validation = adminPasswordRecoverySchema.safeParse(req.body);
+
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        data: null,
+        error: {
+          message: "Invalid password-recovery details.",
+          details: validation.error.issues.map((issue) => ({
+            field: issue.path.join("."),
+            message: issue.message,
+          })),
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    const { username, recoveryCode, newPassword } = validation.data;
+
+    const recovered = await recoverAdminPassword(
+      username,
+      recoveryCode,
+      newPassword,
+    );
+
+    if (!recovered) {
+      // Deliberately generic: do not disclose whether the account exists,
+      // is an Admin, or has a valid recovery code.
+      res.status(400).json({
+        success: false,
+        data: null,
+        error: {
+          message: "Unable to recover this account. Check your details or contact an administrator.",
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        message: "Your password has been reset successfully. You can now log in using your new password.",
+      },
+      error: null,
+      meta: {
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error("Admin password recovery controller error:", error);
+
+    res.status(500).json({
+      success: false,
+      data: null,
+      error: {
+        message: "An unexpected error occurred during password recovery.",
+      },
+      meta: {
+        timestamp: new Date().toISOString(),
+      },
+    });
+  }
+}
 
 /**
  * Returns the currently authenticated user's information.

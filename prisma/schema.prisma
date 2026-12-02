@@ -61,8 +61,9 @@ model User {
   passwordHash       String
   role               UserRole     @default(EMPLOYEE)
   recordedAttendance Attendance[] @relation("AttendanceRecordedBy")
-  mustChangePassword Boolean      @default(false)
-  isActive           Boolean      @default(true)
+  mustChangePassword    Boolean      @default(false)
+  isActive              Boolean      @default(true)
+  adminRecoveryCodeHash String?
 
   failedLoginAttempts Int       @default(0)
   lockedUntil         DateTime?

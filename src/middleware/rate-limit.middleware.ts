@@ -62,3 +62,24 @@ export const passwordChangeLimiter = rateLimit({
     },
   },
 });
+
+/**
+ * Limits repeated Admin password-recovery attempts.
+ */
+export const adminRecoveryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    data: null,
+    error: {
+      code: "ADMIN_RECOVERY_RATE_LIMITED",
+      message: "Too many recovery attempts. Please try again later.",
+    },
+    meta: {
+      timestamp: new Date().toISOString(),
+    },
+  },
+});

@@ -10,6 +10,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
+    "bootstrap:test-admin": "tsx scripts/bootstrap-test-admin.ts",
     "test:sessions": "tsx scripts/test-sessions.ts"
   },
   "dependencies": {

@@ -7,6 +7,8 @@ import {
   logoutController,
   changePasswordController,
   getCurrentUserController,
+  generateAdminRecoveryCodeController,
+  recoverAdminPasswordController,
 } from "./auth.controller.js";
 
 import {
@@ -22,8 +24,8 @@ import {
   loginLimiter,
   refreshLimiter,
   passwordChangeLimiter,
+  adminRecoveryLimiter,
 } from "../../middleware/rate-limit.middleware.js";
-
 const router = Router();
 
 // Public authentication routes
@@ -37,6 +39,21 @@ router.post(
   authenticate,
   passwordChangeLimiter,
   changePasswordController,
+);
+
+router.post(
+  "/admin/recovery-code",
+  authenticate,
+  authorize("ADMIN"),
+  requirePasswordChangeComplete,
+  passwordChangeLimiter,
+  generateAdminRecoveryCodeController,
+);
+
+router.post(
+  "/admin/recover-password",
+  adminRecoveryLimiter,
+  recoverAdminPasswordController,
 );
 
 // Authenticated user information
