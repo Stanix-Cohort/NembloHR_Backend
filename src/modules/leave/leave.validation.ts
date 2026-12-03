@@ -121,7 +121,9 @@ export const listLeaveRequestsSchema = z
       .max(100, "Search must not exceed 100 characters.")
       .optional(),
 
-    status: z.enum(["all", "pending", "approved", "declined"]).default("all"),
+    status: z
+      .enum(["all", "pending", "approved", "declined", "cancelled"])
+      .default("all"),
 
     leaveTypeId: z
       .string()
@@ -209,9 +211,7 @@ export const listLeaveBalancesSchema = z.object({
     .default(10),
 });
 
-export type ListLeaveBalancesInput = z.infer<
-  typeof listLeaveBalancesSchema
->;
+export type ListLeaveBalancesInput = z.infer<typeof listLeaveBalancesSchema>;
 
 /**
  * Validates employee leave request submissions.

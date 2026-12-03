@@ -315,14 +315,21 @@ export async function listLeaveRequests(filters: ListLeaveRequestsInput) {
       ? {
           ...where,
           status: {
-            in: ["APPROVED", "DECLINED"] as ("APPROVED" | "DECLINED")[],
+            in: ["APPROVED", "DECLINED", "CANCELLED"] as (
+              | "APPROVED"
+              | "DECLINED"
+              | "CANCELLED"
+            )[],
           },
         }
       : status === "pending"
         ? null
         : {
             ...where,
-            status: status.toUpperCase() as "APPROVED" | "DECLINED",
+            status: status.toUpperCase() as
+              | "APPROVED"
+              | "DECLINED"
+              | "CANCELLED",
           };
 
   return prisma.$transaction(async (tx) => {
@@ -726,6 +733,161 @@ export async function decideLeaveRequest(
 }
 
 /**
+ * Cancels a pending leave request belonging to the
+ * authenticated employee.
+ *
+ * Only PENDING requests can be cancelled.
+ * The cancellation, audit log and Admin notifications
+ * are committed atomically.
+ */
+export async function cancelEmployeeLeaveRequest(
+  userId: string,
+  requestId: string,
+) {
+  return prisma.$transaction(async (tx) => {
+    // Resolve the employee through the authenticated user.
+    const employee = await tx.employee.findUnique({
+      where: { userId },
+      select: {
+        id: true,
+        fullName: true,
+        employmentStatus: true,
+        user: {
+          select: {
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    if (!employee) {
+      throw new LeaveRequestError("Employee profile not found.", 404);
+    }
+
+    if (employee.employmentStatus !== "ACTIVE" || !employee.user.isActive) {
+      throw new LeaveRequestError(
+        "Your employee account is not active and cannot cancel leave requests.",
+        403,
+      );
+    }
+
+    // Atomically cancel only this employee's pending request.
+    const updateResult = await tx.leaveRequest.updateMany({
+      where: {
+        id: requestId,
+        employeeId: employee.id,
+        status: "PENDING",
+      },
+      data: {
+        status: "CANCELLED",
+      },
+    });
+
+    // Determine why no request was updated.
+    if (updateResult.count === 0) {
+      const existingRequest = await tx.leaveRequest.findFirst({
+        where: {
+          id: requestId,
+          employeeId: employee.id,
+        },
+        select: {
+          status: true,
+        },
+      });
+
+      if (!existingRequest) {
+        throw new LeaveRequestError("Leave request not found.", 404);
+      }
+
+      throw new LeaveRequestError(
+        "Only pending leave requests can be cancelled.",
+        409,
+      );
+    }
+
+    // Retrieve the cancelled request for auditing and notifications.
+    const cancelledRequest = await tx.leaveRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: {
+        id: true,
+        startDate: true,
+        endDate: true,
+        reason: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        employeeId: true,
+        leaveType: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+
+    const cancelledAt = new Date();
+
+    // Record the cancellation in the audit log.
+    await tx.auditLog.create({
+      data: {
+        actorUserId: userId,
+        action: "LEAVE_REQUEST_CANCELLED",
+        entity: "LeaveRequest",
+        entityId: cancelledRequest.id,
+        metadata: {
+          previousStatus: "PENDING",
+          newStatus: "CANCELLED",
+          employeeId: employee.id,
+          leaveTypeId: cancelledRequest.leaveType.id,
+          cancelledAt: cancelledAt.toISOString(),
+        },
+      },
+    });
+
+    // Find all active Admin accounts.
+    const admins = await tx.user.findMany({
+      where: {
+        role: "ADMIN",
+        isActive: true,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    // Notify all active Admins.
+    await Promise.all(
+      admins.map((admin) =>
+        createNotification(tx, {
+          recipientId: admin.id,
+          type: "LEAVE_REQUEST_CANCELLED",
+          title: "Leave request cancelled",
+          message: `${employee.fullName} cancelled their ${cancelledRequest.leaveType.name} request.`,
+          metadata: {
+            leaveRequestId: cancelledRequest.id,
+            employeeId: employee.id,
+            leaveTypeId: cancelledRequest.leaveType.id,
+            status: "CANCELLED",
+          },
+        }),
+      ),
+    );
+
+    const leaveDays = calculateLeaveDays(
+      cancelledRequest.startDate.toISOString().slice(0, 10),
+      cancelledRequest.endDate.toISOString().slice(0, 10),
+    );
+
+    return {
+      ...cancelledRequest,
+      leaveDays,
+      cancelledAt: cancelledAt.toISOString(),
+    };
+  });
+}
+
+/**
  * Lists active leave types available to employees.
  *
  * Inactive leave types are excluded so employees
@@ -871,7 +1033,7 @@ export async function getEmployeeLeaveRequestById(
  * Retrieves the authenticated employee's leave summary.
  *
  * Approved leave requests consume entitlement.
- * Pending and declined requests do not consume entitlement.
+ * Pending, declined and cancelled requests do not consume entitlement.
  * Weekends are excluded from leave-day calculations.
  *
  * Entitlements are configured by Admin at LeaveType level.

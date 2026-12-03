@@ -14,6 +14,7 @@ import {
   getEmployeeLeaveRequestByIdController,
   getEmployeeLeaveSummaryController,
   listLeaveBalancesController,
+  cancelEmployeeLeaveRequestController,
 } from "./leave.controller.js";
 
 import {
@@ -51,6 +52,13 @@ router.get(
   "/my/:id",
   authorize("EMPLOYEE"),
   getEmployeeLeaveRequestByIdController,
+);
+
+// Employee leave request cancellation.
+router.patch(
+  "/my/:id/cancel",
+  authorize("EMPLOYEE"),
+  cancelEmployeeLeaveRequestController,
 );
 
 // Employee leave request submission.

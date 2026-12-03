@@ -15,6 +15,7 @@ import {
   getEmployeeLeaveRequestById,
   getEmployeeLeaveSummary,
   listLeaveBalances,
+  cancelEmployeeLeaveRequest,
 } from "./leave.service.js";
 
 import {
@@ -332,6 +333,55 @@ export async function createEmployeeLeaveRequestController(
 
     return sendResponse(res, 500, false, null, {
       message: "Unable to submit leave request.",
+    });
+  }
+}
+
+/**
+ * Cancels a pending leave request belonging to
+ * the authenticated employee.
+ *
+ * Only the owner of a pending request can cancel it.
+ *
+ * PATCH /leave/my/:id/cancel
+ */
+export async function cancelEmployeeLeaveRequestController(
+  req: Request,
+  res: Response,
+) {
+  if (!req.user) {
+    return sendResponse(res, 401, false, null, {
+      message: "Authentication is required to cancel a leave request.",
+    });
+  }
+
+  const validation = leaveRequestIdSchema.safeParse(req.params);
+
+  if (!validation.success) {
+    return sendResponse(res, 400, false, null, {
+      message: "Invalid leave request ID.",
+      details: validation.error.issues,
+    });
+  }
+
+  try {
+    const result = await cancelEmployeeLeaveRequest(
+      req.user.id,
+      validation.data.id,
+    );
+
+    return sendResponse(res, 200, true, result);
+  } catch (error) {
+    if (error instanceof LeaveRequestError) {
+      return sendResponse(res, error.statusCode, false, null, {
+        message: error.message,
+      });
+    }
+
+    console.error("Cancel employee leave request error:", error);
+
+    return sendResponse(res, 500, false, null, {
+      message: "Unable to cancel leave request.",
     });
   }
 }
