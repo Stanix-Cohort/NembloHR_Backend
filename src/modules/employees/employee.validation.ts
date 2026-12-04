@@ -8,7 +8,7 @@ export const createEmployeeSchema = z.object({
     .string()
     .trim()
     .min(2, "Employee name must contain at least 2 characters.")
-    .max(150, "Employee name must not exceed 150 characters."),
+    .max(50, "Name must be 50 characters or less"),
 
   workEmail: z
     .string()

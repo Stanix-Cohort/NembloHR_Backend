@@ -70,12 +70,38 @@ export async function loginController(
     // Authenticate the user.
     const result = await login(validation.data);
 
-    if (!result) {
+    // Invalid username, password, or unavailable account.
+    if (result.kind === "invalid") {
       res.status(401).json({
         success: false,
         data: null,
         error: {
           message: "Invalid username or password.",
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    // Account temporarily locked after three failed attempts.
+    if (result.kind === "locked") {
+      const retryAfterSeconds = Math.max(
+        0,
+        Math.ceil((result.lockedUntil.getTime() - Date.now()) / 1000),
+      );
+
+      res.setHeader("Retry-After", retryAfterSeconds);
+
+      res.status(423).json({
+        success: false,
+        data: null,
+        error: {
+          code: "ACCOUNT_TEMPORARILY_LOCKED",
+          message:
+            "Too many failed login attempts. Please try again in 2 minutes.",
+          retryAfterSeconds,
         },
         meta: {
           timestamp: new Date().toISOString(),

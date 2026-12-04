@@ -20,23 +20,39 @@ import type { LoginInput, ChangePasswordInput } from "./auth.validation.js";
  * Coordinates login operations with other authentication
  * operations using the shared user-level advisory lock.
  */
-export async function login(input: LoginInput) {
+type LoginResult =
+  | {
+      kind: "authenticated";
+      accessToken: string;
+      refreshToken: string;
+      user: {
+        id: string;
+        username: string;
+        role: "ADMIN" | "EMPLOYEE";
+        mustChangePassword: boolean;
+      };
+    }
+  | {
+      kind: "invalid";
+    }
+  | {
+      kind: "locked";
+      lockedUntil: Date;
+    };
+
+export async function login(input: LoginInput): Promise<LoginResult> {
   const username = input.username.trim().toLowerCase();
 
-  // Find the account to identify the user-level lock.
   const initialUser = await prisma.user.findUnique({
     where: { username },
     select: { id: true },
   });
 
   if (!initialUser) {
-    return null;
+    return { kind: "invalid" };
   }
 
-  // Generate a unique identity for this login session.
   const sessionId = randomUUID();
-
-  // Generate authentication tokens.
   const refreshToken = generateRefreshToken();
   const tokenHash = hashRefreshToken(refreshToken);
 
@@ -44,50 +60,83 @@ export async function login(input: LoginInput) {
     Date.now() + authConfig.refreshTokenTtlDays * 24 * 60 * 60 * 1000,
   );
 
-  // Verify the account and create its session atomically.
-  const authenticatedUser = await prisma.$transaction(
+  const authenticationResult = await prisma.$transaction(
     async (tx) => {
-      // Coordinate login with other authentication operations.
       await acquireUserSessionLock(tx, initialUser.id);
 
-      // Re-read the account after acquiring the lock.
       const user = await tx.user.findUnique({
         where: { id: initialUser.id },
       });
 
-      // Confirm the account still exists, is active,
-      // and still uses the submitted username.
       if (!user || !user.isActive || user.username !== username) {
-        return null;
+        return { kind: "invalid" as const };
       }
 
-      // Reject accounts currently under temporary lockout.
       const now = new Date();
 
+      // Reject attempts while the temporary lock is active.
       if (user.lockedUntil && user.lockedUntil > now) {
-        return null;
+        return {
+          kind: "locked" as const,
+          lockedUntil: user.lockedUntil,
+        };
       }
 
-      // Verify the submitted password against the current hash.
+      // Start a fresh attempt cycle after an expired lock.
+      // Also handles old accumulated counters from before lockout
+      // was implemented.
+      let failedAttempts = user.failedLoginAttempts;
+
+      if (
+        (user.lockedUntil && user.lockedUntil <= now) ||
+        (!user.lockedUntil && failedAttempts >= 3)
+      ) {
+        failedAttempts = 0;
+
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            failedLoginAttempts: 0,
+            lockedUntil: null,
+          },
+        });
+      }
+
       const passwordIsValid = await verifyPassword(
         input.password,
         user.passwordHash,
       );
 
       if (!passwordIsValid) {
+        const nextFailedAttempts = failedAttempts + 1;
+
+        if (nextFailedAttempts >= 3) {
+          const lockedUntil = new Date(now.getTime() + 2 * 60 * 1000);
+
+          await tx.user.update({
+            where: { id: user.id },
+            data: {
+              failedLoginAttempts: nextFailedAttempts,
+              lockedUntil,
+            },
+          });
+
+          return {
+            kind: "locked" as const,
+            lockedUntil,
+          };
+        }
+
         await tx.user.update({
           where: { id: user.id },
           data: {
-            failedLoginAttempts: {
-              increment: 1,
-            },
+            failedLoginAttempts: nextFailedAttempts,
           },
         });
 
-        return null;
+        return { kind: "invalid" as const };
       }
 
-      // Reset login failure information.
       await tx.user.update({
         where: { id: user.id },
         data: {
@@ -97,7 +146,6 @@ export async function login(input: LoginInput) {
         },
       });
 
-      // Create the refresh session.
       await tx.refreshSession.create({
         data: {
           userId: user.id,
@@ -108,10 +156,13 @@ export async function login(input: LoginInput) {
       });
 
       return {
-        id: user.id,
-        username: user.username,
-        role: user.role,
-        mustChangePassword: user.mustChangePassword,
+        kind: "authenticated" as const,
+        user: {
+          id: user.id,
+          username: user.username,
+          role: user.role,
+          mustChangePassword: user.mustChangePassword,
+        },
       };
     },
     {
@@ -120,22 +171,22 @@ export async function login(input: LoginInput) {
     },
   );
 
-  if (!authenticatedUser) {
-    return null;
+  if (authenticationResult.kind !== "authenticated") {
+    return authenticationResult;
   }
 
-  // Generate the access token after successful authentication.
   const accessToken = await generateAccessToken({
-    userId: authenticatedUser.id,
-    username: authenticatedUser.username,
-    role: authenticatedUser.role,
+    userId: authenticationResult.user.id,
+    username: authenticationResult.user.username,
+    role: authenticationResult.user.role,
     sessionId,
   });
 
   return {
+    kind: "authenticated",
     accessToken,
     refreshToken,
-    user: authenticatedUser,
+    user: authenticationResult.user,
   };
 }
 
