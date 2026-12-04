@@ -29,6 +29,7 @@ enum AttendanceStatus {
   ABSENT
   LATE
   HALF_DAY
+  NOT_CLOCKED_OUT
 }
 
 enum AssetStatus {

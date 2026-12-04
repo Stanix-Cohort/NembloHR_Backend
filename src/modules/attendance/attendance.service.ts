@@ -476,6 +476,48 @@ function getAttendanceDate(timezone: string): Date {
 }
 
 /**
+ * Marks unfinished attendance records from previous company-local
+ * days as NOT_CLOCKED_OUT.
+ *
+ * - Uses the company's configured timezone.
+ * - Only affects records with a clock-in and no clock-out.
+ * - Never fabricates a check-out timestamp.
+ * - Safe to run repeatedly.
+ */
+export async function markPreviousDayOpenAttendance() {
+  const settings = await getAttendanceSettings();
+
+  // No attendance policy yet; nothing to roll over.
+  if (!settings) {
+    return { updatedCount: 0 };
+  }
+
+  const currentAttendanceDate = getAttendanceDate(settings.timezone);
+
+  const result = await prisma.attendance.updateMany({
+    where: {
+      date: {
+        lt: currentAttendanceDate,
+      },
+      checkInAt: {
+        not: null,
+      },
+      checkOutAt: null,
+      status: {
+        not: "NOT_CLOCKED_OUT",
+      },
+    },
+    data: {
+      status: "NOT_CLOCKED_OUT",
+    },
+  });
+
+  return {
+    updatedCount: result.count,
+  };
+}
+
+/**
  * Gets a timestamp's local time in the supplied timezone as HH:mm.
  */
 function getLocalTime(date: Date, timezone: string): string {
@@ -542,9 +584,27 @@ export async function clockInEmployee(userId: string) {
     throw new Error("EMPLOYEE_INACTIVE");
   }
 
+  const settings = await getAttendanceSettings();
+
+  if (
+    !settings ||
+    !settings.resumptionTime ||
+    !settings.closingTime ||
+    settings.workingDays.length === 0
+  ) {
+    throw new Error("ATTENDANCE_POLICY_NOT_CONFIGURED");
+  }
+
+  // Catch up on any unfinished attendance from previous company-local days.
+  await markPreviousDayOpenAttendance();
+
+  const checkInAt = new Date();
+  const date = getAttendanceDate(settings.timezone);
+
   const openAttendance = await prisma.attendance.findFirst({
     where: {
       employeeId: employee.id,
+      date,
       checkInAt: {
         not: null,
       },
@@ -559,20 +619,6 @@ export async function clockInEmployee(userId: string) {
   if (openAttendance) {
     throw new Error("ATTENDANCE_SESSION_STILL_OPEN");
   }
-
-  const settings = await getAttendanceSettings();
-
-  if (
-    !settings ||
-    !settings.resumptionTime ||
-    !settings.closingTime ||
-    settings.workingDays.length === 0
-  ) {
-    throw new Error("ATTENDANCE_POLICY_NOT_CONFIGURED");
-  }
-
-  const checkInAt = new Date();
-  const date = getAttendanceDate(settings.timezone);
 
   const currentWeekday = new Intl.DateTimeFormat("en-US", {
     timeZone: settings.timezone,
@@ -666,16 +712,16 @@ export async function clockOutEmployee(userId: string) {
     throw new Error("ATTENDANCE_POLICY_NOT_CONFIGURED");
   }
 
+  const date = getAttendanceDate(settings.timezone);
+
   const attendance = await prisma.attendance.findFirst({
     where: {
       employeeId: employee.id,
+      date,
       checkInAt: {
         not: null,
       },
       checkOutAt: null,
-    },
-    orderBy: {
-      date: "desc",
     },
     select: {
       id: true,
@@ -811,16 +857,12 @@ export async function getMyTodayAttendance(userId: string) {
 
   const date = getAttendanceDate(settings.timezone);
 
-  const openAttendance = await prisma.attendance.findFirst({
+  const attendance = await prisma.attendance.findUnique({
     where: {
-      employeeId: employee.id,
-      checkInAt: {
-        not: null,
+      employeeId_date: {
+        employeeId: employee.id,
+        date,
       },
-      checkOutAt: null,
-    },
-    orderBy: {
-      date: "desc",
     },
     select: {
       id: true,
@@ -835,29 +877,6 @@ export async function getMyTodayAttendance(userId: string) {
       updatedAt: true,
     },
   });
-
-  const attendance =
-    openAttendance ??
-    (await prisma.attendance.findUnique({
-      where: {
-        employeeId_date: {
-          employeeId: employee.id,
-          date,
-        },
-      },
-      select: {
-        id: true,
-        date: true,
-        status: true,
-        checkInAt: true,
-        checkOutAt: true,
-        notes: true,
-        earlyArrival: true,
-        earlyDeparture: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    }));
   if (!attendance) {
     return null;
   }

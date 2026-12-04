@@ -2,6 +2,7 @@ import "dotenv/config";
 
 import app from "./app.js";
 import { prisma } from "./database/prisma.js";
+import { startAttendanceRolloverScheduler } from "./modules/attendance/attendance.scheduler.js";
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -11,6 +12,9 @@ async function startServer() {
     await prisma.$connect();
 
     console.log("Database connection established successfully.");
+
+    // Start automatic attendance rollover.
+    const stopAttendanceScheduler = startAttendanceRolloverScheduler();
 
     const server = app.listen(PORT, () => {
       console.log(`Nemblo HR API is running on http://localhost:${PORT}`);
@@ -29,6 +33,9 @@ async function startServer() {
       console.log(`\n${signal} received. Shutting down gracefully...`);
 
       try {
+        // Stop the attendance scheduler.
+        stopAttendanceScheduler();
+
         // Stop accepting new connections and wait for active requests.
         await new Promise<void>((resolve, reject) => {
           server.close((error) => {

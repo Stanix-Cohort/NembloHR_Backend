@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-const attendanceStatuses = ["PRESENT", "ABSENT", "LATE", "HALF_DAY"] as const;
+const attendanceStatuses = [
+  "PRESENT",
+  "ABSENT",
+  "LATE",
+  "HALF_DAY",
+  "NOT_CLOCKED_OUT",
+] as const;
 
 // Validates YYYY-MM-DD and rejects impossible calendar dates.
 const attendanceDateSchema = z
