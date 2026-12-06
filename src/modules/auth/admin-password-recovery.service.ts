@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { prisma } from "../../database/prisma.js";
 import { hashPassword } from "../../utils/password.js";
 import { acquireUserSessionLock } from "./session-lock.js";
+import { ADMIN_RECOVERY_DISABLED_USER_IDS } from "./admin-recovery-policy.js";
 
 /**
  * Recovers an Admin account using its one-time recovery code.
@@ -46,6 +47,7 @@ export async function recoverAdminPassword(
         !user ||
         user.role !== "ADMIN" ||
         !user.isActive ||
+        ADMIN_RECOVERY_DISABLED_USER_IDS.has(user.id) ||
         !user.adminRecoveryCodeHash
       ) {
         return false;

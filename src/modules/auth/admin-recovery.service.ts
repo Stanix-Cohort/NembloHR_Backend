@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../../database/prisma.js";
 import { verifyPassword } from "../../utils/password.js";
 import { acquireUserSessionLock } from "./session-lock.js";
+import { ADMIN_RECOVERY_DISABLED_USER_IDS } from "./admin-recovery-policy.js";
 
 /**
  * Generates a high-entropy, one-time Admin recovery code.
@@ -49,6 +50,13 @@ export async function generateAdminRecoveryCodeForUser(
       });
 
       if (!user || user.role !== "ADMIN" || !user.isActive) {
+        return {
+          success: false as const,
+          reason: "ADMIN_ACCOUNT_UNAVAILABLE" as const,
+        };
+      }
+
+      if (ADMIN_RECOVERY_DISABLED_USER_IDS.has(user.id)) {
         return {
           success: false as const,
           reason: "ADMIN_ACCOUNT_UNAVAILABLE" as const,
