@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../../database/prisma.js";
 import { authConfig } from "../../config/auth.js";
 import { acquireUserSessionLock } from "./session-lock.js";
+import {
+  TEST_ADMIN_USER_ID,
+  TEST_EMPLOYEE_WORK_EMAIL,
+} from "./admin-access-policy.js";
 
 import { hashPassword, verifyPassword } from "../../utils/password.js";
 
@@ -200,7 +204,8 @@ type ChangePasswordResult =
       reason:
         | "USER_NOT_FOUND"
         | "INVALID_CURRENT_PASSWORD"
-        | "ACCOUNT_UNAVAILABLE";
+        | "ACCOUNT_UNAVAILABLE"
+        | "PASSWORD_CHANGE_NOT_ALLOWED";
     };
 
 /**
@@ -223,6 +228,13 @@ export async function changePassword(
   input: ChangePasswordInput,
   currentRefreshToken?: string,
 ): Promise<ChangePasswordResult> {
+  // The designated Test Admin cannot change their own password.
+  if (userId === TEST_ADMIN_USER_ID) {
+    return {
+      success: false,
+      reason: "PASSWORD_CHANGE_NOT_ALLOWED",
+    };
+  }
   // Retrieve the authenticated user's current account information.
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -272,6 +284,32 @@ export async function changePassword(
     async (tx): Promise<ChangePasswordResult> => {
       // Coordinate password changes with other authentication operations.
       await acquireUserSessionLock(tx, userId);
+
+      // Re-check the account state after acquiring the session lock.
+      const currentUser = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          mustChangePassword: true,
+          employee: {
+            select: {
+              workEmail: true,
+            },
+          },
+        },
+      });
+
+      // The designated Test Employee may complete a compulsory
+      // first-login password change, but cannot change it afterwards.
+      if (
+        currentUser?.employee?.workEmail.trim().toLowerCase() ===
+          TEST_EMPLOYEE_WORK_EMAIL.toLowerCase() &&
+        !currentUser.mustChangePassword
+      ) {
+        return {
+          success: false,
+          reason: "PASSWORD_CHANGE_NOT_ALLOWED",
+        };
+      }
 
       const now = new Date();
 

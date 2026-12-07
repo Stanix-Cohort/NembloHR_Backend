@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { prisma } from "../../database/prisma.js";
 import { hashPassword } from "../../utils/password.js";
 import { acquireUserSessionLock } from "./session-lock.js";
-import { ADMIN_RECOVERY_DISABLED_USER_IDS } from "./admin-recovery-policy.js";
+import { ADMIN_RECOVERY_DISABLED_USER_IDS } from "./admin-access-policy.js";
 
 /**
  * Recovers an Admin account using its one-time recovery code.

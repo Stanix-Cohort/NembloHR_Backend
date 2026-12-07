@@ -1,5 +1,9 @@
 import { randomInt } from "node:crypto";
 import { acquireUserSessionLock } from "../auth/session-lock.js";
+import {
+  TEST_ADMIN_USER_ID,
+  TEST_EMPLOYEE_WORK_EMAIL,
+} from "../auth/admin-access-policy.js";
 import { prisma } from "../../database/prisma.js";
 import { hashPassword } from "../../utils/password.js";
 
@@ -190,7 +194,7 @@ export async function createEmployee(
  * - Filtering by department.
  * - Filtering by employment status.
  *
- * Results are ordered alphabetically by employee name.
+ * Results are ordered by creation date, newest first.
  */
 export async function listEmployees(filters: ListEmployeesInput) {
   const { search, departmentId, status = "all" } = filters;
@@ -224,7 +228,7 @@ export async function listEmployees(filters: ListEmployeesInput) {
     },
 
     orderBy: {
-      fullName: "asc",
+      createdAt: "desc",
     },
 
     select: {
@@ -585,7 +589,10 @@ export async function updateEmployeeStatus(
  *
  * The temporary password is returned once to the Admin.
  */
-export async function resetEmployeePassword(id: string) {
+export async function resetEmployeePassword(
+  id: string,
+  requestedByUserId: string,
+) {
   // Generate and hash the temporary password before the transaction.
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
@@ -622,6 +629,15 @@ export async function resetEmployeePassword(id: string) {
 
       if (!employee) {
         throw new Error("EMPLOYEE_NOT_FOUND");
+      }
+
+      // The Test Admin cannot reset the designated Test Employee's password.
+      if (
+        requestedByUserId === TEST_ADMIN_USER_ID &&
+        employee.workEmail.trim().toLowerCase() ===
+          TEST_EMPLOYEE_WORK_EMAIL.toLowerCase()
+      ) {
+        throw new Error("ADMIN_CANNOT_RESET_TEST_EMPLOYEE_PASSWORD");
       }
 
       // Verify that the associated account is an active employee account.

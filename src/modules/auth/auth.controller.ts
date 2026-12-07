@@ -365,6 +365,19 @@ export async function changePasswordController(
     );
 
     if (!result.success) {
+      if (result.reason === "PASSWORD_CHANGE_NOT_ALLOWED") {
+        res.status(403).json({
+          success: false,
+          data: null,
+          error: {
+            message: "Password changes are not permitted for this account.",
+          },
+          meta: {
+            timestamp: new Date().toISOString(),
+          },
+        });
+        return;
+      }
       if (result.reason === "INVALID_CURRENT_PASSWORD") {
         res.status(401).json({
           success: false,
@@ -588,7 +601,8 @@ export async function recoverAdminPasswordController(
         success: false,
         data: null,
         error: {
-          message: "Unable to recover this account. Check your details or contact an administrator.",
+          message:
+            "Unable to recover this account. Check your details or contact an administrator.",
         },
         meta: {
           timestamp: new Date().toISOString(),
@@ -600,7 +614,8 @@ export async function recoverAdminPasswordController(
     res.status(200).json({
       success: true,
       data: {
-        message: "Your password has been reset successfully. You can now log in using your new password.",
+        message:
+          "Your password has been reset successfully. You can now log in using your new password.",
       },
       error: null,
       meta: {

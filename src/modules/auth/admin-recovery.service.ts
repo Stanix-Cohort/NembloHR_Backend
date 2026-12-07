@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../../database/prisma.js";
 import { verifyPassword } from "../../utils/password.js";
 import { acquireUserSessionLock } from "./session-lock.js";
-import { ADMIN_RECOVERY_DISABLED_USER_IDS } from "./admin-recovery-policy.js";
+import { ADMIN_RECOVERY_DISABLED_USER_IDS } from "./admin-access-policy.js";
 
 /**
  * Generates a high-entropy, one-time Admin recovery code.

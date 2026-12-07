@@ -460,6 +460,12 @@ export async function resetEmployeePasswordController(
   req: Request,
   res: Response,
 ) {
+  if (!req.user) {
+    return sendResponse(res, 401, false, null, {
+      message: "Authentication is required to reset an employee's password.",
+    });
+  }
+
   const validation = employeeIdSchema.safeParse(req.params);
 
   if (!validation.success) {
@@ -470,12 +476,16 @@ export async function resetEmployeePasswordController(
   }
 
   try {
-    const result = await resetEmployeePassword(validation.data.id);
+    const result = await resetEmployeePassword(validation.data.id, req.user.id);
 
     return sendResponse(res, 200, true, result);
   } catch (error) {
     if (error instanceof Error) {
       switch (error.message) {
+        case "ADMIN_CANNOT_RESET_TEST_EMPLOYEE_PASSWORD":
+          return sendResponse(res, 403, false, null, {
+            message: "You are not permitted to reset this employee's password.",
+          });
         case "EMPLOYEE_NOT_FOUND":
           return sendResponse(res, 404, false, null, {
             message: "Employee not found.",
